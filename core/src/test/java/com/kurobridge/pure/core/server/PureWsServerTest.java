@@ -136,7 +136,9 @@ class PureWsServerTest {
         assertEquals("hello_ack", ack.path("header").path("type").asText());
         assertEquals(HELLO_ID, ack.path("header").path("id").asText());
         assertTrue(ack.path("body").path("ok").asBoolean());
-        assertEquals("0.4.0", ack.path("body").path("protocolVersion").asText());
+        assertEquals(
+                ProtocolVersions.PROTOCOL_VERSION,
+                ack.path("body").path("protocolVersion").asText());
         assertEquals(1, server.establishedCount());
     }
 
@@ -212,5 +214,13 @@ class PureWsServerTest {
         int delivered = server.broadcast(Frames.gameChat(new GameChatBody("114514", "Steve", "hello")));
 
         assertEquals(0, delivered, "无已握手对端时按 0 送达计");
+    }
+
+    @Test
+    void host为null时使用通配地址监听() throws Exception {
+        server = new PureWsServer(null, 0, testContext());
+        int port = server.startAndWait();
+        assertTrue(port > 0);
+        assertTrue(server.getAddress().getAddress().isAnyLocalAddress(), "null host 应使用通配地址以支持双栈监听");
     }
 }

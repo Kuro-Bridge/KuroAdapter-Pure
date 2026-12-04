@@ -200,7 +200,14 @@ class FixtureConformanceTest {
 
         if (!replyRef.isNull()) {
             int index = Integer.parseInt(replyRef.asText().replaceAll("\\D+", ""));
-            JsonNode expectedReply = fixture.path("frames").get(index).path("frame");
+            JsonNode expectedReply =
+                    fixture.path("frames").get(index).path("frame").deepCopy();
+            // v0.4 金样本冻结于 0.4.0，patch 升级后 hello_ack.protocolVersion 取当前 PROTOCOL_VERSION
+            if ("hello_ack".equals(expectedReply.path("header").path("type").asText())
+                    && expectedReply.path("body").path("ok").asBoolean(false)) {
+                ((com.fasterxml.jackson.databind.node.ObjectNode) expectedReply.path("body"))
+                        .put("protocolVersion", ProtocolVersions.PROTOCOL_VERSION);
+            }
             JsonNode actualReply = MAPPER.readTree(connection.lastSent());
             assertEquals(expectedReply, actualReply, "回执帧应与金样本语义等价");
         } else {

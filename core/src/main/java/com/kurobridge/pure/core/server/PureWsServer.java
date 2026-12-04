@@ -41,7 +41,7 @@ public final class PureWsServer extends WebSocketServer {
 
     public PureWsServer(String host, int port, SessionContext context) {
         super(
-                new InetSocketAddress(host != null ? host : "0.0.0.0", port),
+                host != null ? new InetSocketAddress(host, port) : new InetSocketAddress(port),
                 Arrays.asList(new Draft_6455(
                         Collections.emptyList(),
                         Collections.singletonList(new Protocol(ProtocolVersions.WS_SUBPROTOCOL)))));

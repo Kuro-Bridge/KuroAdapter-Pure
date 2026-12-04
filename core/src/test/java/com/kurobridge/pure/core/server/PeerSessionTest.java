@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.kurobridge.pure.core.protocol.ProtocolVersions;
 import com.kurobridge.pure.core.protocol.message.CommandBody;
 import com.kurobridge.pure.core.protocol.message.CommandResultBody;
 import com.kurobridge.pure.core.protocol.message.StatusBody;
@@ -29,7 +30,7 @@ class PeerSessionTest {
     private final Fakes.RecordingHooks hooks = new Fakes.RecordingHooks();
     private final Fakes.CollectingLogger logger = new Fakes.CollectingLogger();
 
-    private PeerSession newSession(Fakes.FakeConnection connection, String token) {
+    private PeerSession newSession(WsConnection connection, String token) {
         PeerSession session = new PeerSession(
                 connection,
                 new SessionContext(
@@ -80,7 +81,9 @@ class PeerSessionTest {
         assertTrue(ack.path("body").path("ok").asBoolean());
         assertEquals("srv-1", ack.path("body").path("serverId").asText());
         assertEquals("0.1.0", ack.path("body").path("version").asText());
-        assertEquals("0.4.0", ack.path("body").path("protocolVersion").asText());
+        assertEquals(
+                ProtocolVersions.PROTOCOL_VERSION,
+                ack.path("body").path("protocolVersion").asText());
         JsonNode bindings = ack.path("body").path("channelBindings");
         assertEquals(2, bindings.size());
         assertEquals("114514", bindings.get(0).asText());
@@ -96,7 +99,7 @@ class PeerSessionTest {
 
         assertEquals(PeerSession.State.ESTABLISHED, session.state());
         assertEquals(
-                "0.4.0",
+                ProtocolVersions.PROTOCOL_VERSION,
                 json(connection.lastSent()).path("body").path("protocolVersion").asText());
     }
 
@@ -545,5 +548,42 @@ class PeerSessionTest {
 
         assertFalse(session.send("{\"header\":{\"type\":\"status\"},\"body\":{}}"));
         assertTrue(connection.sent().isEmpty());
+    }
+
+    @Test
+    void command_执行期间对端断线send抛异常_不外抛到调度器() {
+        Fakes.FakeConnection base = new Fakes.FakeConnection();
+        boolean[] throwOnSend = {false};
+        WsConnection flaky = new WsConnection() {
+            @Override
+            public void send(String text) {
+                if (throwOnSend[0]) {
+                    throw new RuntimeException("simulated WebsocketNotConnectedException");
+                }
+                base.send(text);
+            }
+
+            @Override
+            public void close(int code, String reason) {
+                base.close(code, reason);
+            }
+
+            @Override
+            public boolean isOpen() {
+                return base.isOpen();
+            }
+        };
+        PeerSession session = newSession(flaky, "");
+        session.start();
+        session.onMessage(
+                "{\"header\":{\"type\":\"hello\",\"id\":\"" + HELLO_ID + "\"},"
+                        + "\"body\":{\"peerId\":\"p1\",\"platform\":\"koishi\",\"version\":\"1.0\",\"protocolVersion\":\"0.4.1\"}}");
+        assertTrue(session.established());
+
+        hooks.setCommandHandler(body -> CompletableFuture.completedFuture(CommandResultBody.success(List.of("ok"))));
+        throwOnSend[0] = true;
+        org.junit.jupiter.api.Assertions.assertDoesNotThrow(
+                () -> session.onMessage("{\"header\":{\"type\":\"command\",\"id\":\"" + CMD_ID + "\"},"
+                        + "\"body\":{\"command\":\"list\",\"source\":{\"channel\":\"c1\",\"userId\":\"u1\"}}}"));
     }
 }

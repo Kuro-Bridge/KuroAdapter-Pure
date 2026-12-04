@@ -4,8 +4,12 @@
 jacksonDatabind = "2.22.2"
 javaWebsocket = "1.6.0"
 junitBom = "5.11.0"
+log4jCore = "2.25.1"
+paperApi = "1.21.4-R0.1-SNAPSHOT"
 
 [libraries]
 jackson-databind = { module = "com.fasterxml.jackson.core:jackson-databind", version.ref = "jacksonDatabind" }
 java-websocket = { module = "org.java-websocket:Java-WebSocket", version.ref = "javaWebsocket" }
 junit-bom = { module = "org.junit:junit-bom", version.ref = "junitBom" }
+log4j-core = { module = "org.apache.logging.log4j:log4j-core", version.ref = "log4jCore" }
+paper-api = { module = "io.papermc.paper:paper-api", version.ref = "paperApi" }

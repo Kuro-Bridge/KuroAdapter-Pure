@@ -230,6 +230,12 @@ public final class KuroBridgePurePlugin extends JavaPlugin {
         }
         this.config = next;
 
+        if (next.token() == null || next.token().trim().isEmpty()) {
+            String warning = "检测到配置 token 为空或缺失：本次运行继续使用旧 token，但下次重启将拒绝启动 WS 监听";
+            getLogger().warning(warning);
+            sender.sendMessage("警告：" + warning);
+        }
+
         ConfigReloadReport report = ConfigReloadReport.diff(current, next);
         sender.sendMessage("已重载配置：" + configFile);
         sender.sendMessage("已热更：" + joinOrNone(report.hotApplied()));

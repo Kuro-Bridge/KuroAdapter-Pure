@@ -25,13 +25,13 @@
 
 协议契约的 SSOT 在 KuroProtocol 仓;两仓一致性靠其发布的**金样本**(golden fixtures)逐帧对表。`core/src/test/resources/fixtures/<v主.次>/` 是 pin 的物化(git 跟踪在库):**常规构建/测试零网络**。
 
-当前 pin:v0.4(`handshake` 3 份 + `frames` 8 份 + `tolerance` 5 份 + `SHA256SUMS` 清单),来源 npm 包 `@kuro-bridge/protocol@0.4.0` = KuroProtocol tag `v0.4.0`。完整来源登记(npm 包版本 / 上游 commit / dist.integrity)见 `core/src/test/resources/fixtures/PIN.md`——刷新后须同步更新该表。
+当前 pin:v0.4(`handshake` 3 份 + `frames` 8 份 + `tolerance` 5 份 + `SHA256SUMS` 清单),来源 npm 包 `@kuro-bridge/protocol@0.4.1` = KuroProtocol tag `v0.4.1`(线协议与 `v0.4.0` 一致)。完整来源登记(npm 包版本 / 上游 commit)见 `core/src/test/resources/fixtures/PIN.md`——刷新后须同步更新该表。
 
 ### 守卫三件套(`FixtureConformanceTest`,每次测试必跑)
 
 1. **SUMS 逐文件哈希**:解析 `SHA256SUMS`,逐条校验文件存在 + SHA-256(`MessageDigest`)一致——内容被改动或拷贝失真即炸;
 2. **集合一致性**:清单集合 == 目录下实际 `*.json` 集合(多出/缺失都报错);
-3. **版本↔目录推导**:夹具目录名由 `ProtocolVersions.PROTOCOL_VERSION` 推导(`"0.4.0"` → `v0.4`),推导目录必须存在且就是消费目录——协议常量与夹具版本漂移即炸,不静默测旧目录。
+3. **版本↔目录推导**:夹具目录名由 `ProtocolVersions.PROTOCOL_VERSION` 推导(`"0.4.1"` → `v0.4`),推导目录必须存在且就是消费目录——协议常量与夹具版本漂移即炸,不静默测旧目录。
 
 ### 逐帧消费与行为断言
 

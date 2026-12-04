@@ -4,7 +4,7 @@
 
 ## 项目是什么
 
-KuroAdapter-Pure：KuroBridge 纯净线的**纯 Java Paper 插件**——kurobridge-ws v0.4.0 协议
+KuroAdapter-Pure：KuroBridge 纯净线的**纯 Java Paper 插件**——kurobridge-ws v0.4.1 协议
 的 WS 服务端。与主仓（KuroAdapter：Paper JAR + Node 子进程）协议行为一致，但零 Node、
 零子进程、零 IPC、零嵌入式胶水。
 
@@ -47,7 +47,7 @@ mise run fixtures   # 金样本机械刷新（需网络；显式任务不挂 bui
   `mise exec java@25 -- ./gradlew <task>`（如 `:core:test` 仅跑 :core 测试）；CI 走原生
   `./gradlew build`，两边同一条任务图。
 - gradle 输出乱码时：`JAVA_TOOL_OPTIONS="-Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8"`。
-- 远端在册（origin=Kuro-Bridge/KuroAdapter-Pure，已切 canonical）；提交默认本地落 master，推送由用户决策；CI（`.github/workflows/ci.yml`）于 push/PR 触发 build 门禁。
+- 远端在册（origin=Kuro-Bridge/KuroAdapter-Pure，已切 canonical）；提交默认本地落 main，推送由用户决策；CI（`.github/workflows/ci.yml`）于 push/PR 触发 build 门禁。
 
 ## 结构速查
 

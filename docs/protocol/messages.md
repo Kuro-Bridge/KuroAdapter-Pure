@@ -1,6 +1,6 @@
 # 帧目录
 
-kurobridge-ws v0.4.0 全部消息体(13 个 record,位于 `com.kurobridge.pure.core.protocol.message`),及收发两向的帧型校验。骨架规则见 [wire-format.md](wire-format.md),收帧分发行为见 [session.md](session.md)。
+kurobridge-ws v0.4.1 全部消息体(13 个 record,位于 `com.kurobridge.pure.core.protocol.message`),及收发两向的帧型校验。骨架规则见 [wire-format.md](wire-format.md),收帧分发行为见 [session.md](session.md)。
 
 ## 方向与形态约定
 

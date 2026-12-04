@@ -237,14 +237,12 @@ public final class PeerSession {
             future = context.hooks().onCommand(body);
         } catch (RuntimeException failure) {
             context.logger().error("command 处理抛出异常", failure);
-            connection.send(
-                    FrameCodec.encode(Frames.commandResult(id, CommandResultBody.failure(failure.getMessage()))));
+            sendCommandResult(id, CommandResultBody.failure(failure.getMessage()));
             return;
         }
         if (future == null) {
             context.logger().warn("收到 command 帧但业务处理未注册，回执失败");
-            connection.send(FrameCodec.encode(
-                    Frames.commandResult(id, CommandResultBody.failure("command handler not available"))));
+            sendCommandResult(id, CommandResultBody.failure("command handler not available"));
             return;
         }
         future.whenComplete((result, failure) -> {
@@ -253,11 +251,23 @@ public final class PeerSession {
                 String reason = failure.getMessage() != null
                         ? failure.getMessage()
                         : failure.getClass().getSimpleName();
-                connection.send(FrameCodec.encode(Frames.commandResult(id, CommandResultBody.failure(reason))));
+                sendCommandResult(id, CommandResultBody.failure(reason));
                 return;
             }
-            connection.send(FrameCodec.encode(Frames.commandResult(id, result)));
+            sendCommandResult(id, result);
         });
+    }
+
+    private void sendCommandResult(String id, CommandResultBody body) {
+        if (!established() || !connection.isOpen()) {
+            return;
+        }
+        try {
+            connection.send(FrameCodec.encode(Frames.commandResult(id, body)));
+        } catch (RuntimeException connectionDead) {
+            // 主线程执行期间对端可能已断开（Java-WebSocket 抛 WebsocketNotConnectedException），按未送达计
+            context.logger().debug("command_result 发送失败（连接已断开），丢弃");
+        }
     }
 
     /** query 请求：协议层本地作答（status 用最近快照；bindings 用绑定表实时快照）。 */

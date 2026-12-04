@@ -4,6 +4,7 @@ package com.kurobridge.pure.paper;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.core.LogEvent;
 import org.apache.logging.log4j.core.Logger;
@@ -26,15 +27,12 @@ import org.apache.logging.log4j.core.appender.AbstractAppender;
  * （主线程同步打日志时即主线程）。
  */
 final class VanillaFeedbackCapture {
-    /** Paper 服务端主线程名（vanilla 侧命名，跨 1.x 稳定）。 */
-    private static final String SERVER_THREAD = "Server thread";
-
-    private final List<String> lines = new ArrayList<>();
+    private final List<String> lines = new CopyOnWriteArrayList<>();
     private CapturingAppender appender;
 
-    /** 挂载捕获 appender（root logger）。 */
+    /** 挂载捕获 appender（root logger），并记录当前调用线程作为捕获目标线程。 */
     public void attach() {
-        appender = new CapturingAppender(lines);
+        appender = new CapturingAppender(lines, Thread.currentThread());
         ((Logger) LogManager.getRootLogger()).addAppender(appender);
     }
 
@@ -55,8 +53,9 @@ final class VanillaFeedbackCapture {
 
     private static final class CapturingAppender extends AbstractAppender {
         private final List<String> lines;
+        private final String targetThreadName;
 
-        CapturingAppender(List<String> lines) {
+        CapturingAppender(List<String> lines, Thread targetThread) {
             super(
                     "KuroBridgePureVanillaFeedbackCapture",
                     null,
@@ -64,11 +63,12 @@ final class VanillaFeedbackCapture {
                     true,
                     org.apache.logging.log4j.core.config.Property.EMPTY_ARRAY);
             this.lines = lines;
+            this.targetThreadName = targetThread.getName();
         }
 
         @Override
         public void append(LogEvent event) {
-            if (!SERVER_THREAD.equals(event.getThreadName())) {
+            if (!targetThreadName.equals(event.getThreadName())) {
                 return;
             }
             String message = event.getMessage().getFormattedMessage();

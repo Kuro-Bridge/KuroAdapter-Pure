@@ -1,6 +1,6 @@
 # KuroBridge Pure 文档索引
 
-KuroBridge Pure(KuroBridge 纯净线,仓库名 KuroAdapter-Pure):纯 Java 实现的 `kurobridge-ws` v0.4.0 WS 服务端,Paper 插件形态。产品定位、快速开始与配置的用户面说明见根 [README](../README.md);工程红线与常用命令见 [AGENTS.md](../AGENTS.md)。本目录是开发者文档,按四个维度组织,`docs/` 根下仅此一份索引。
+KuroBridge Pure(KuroBridge 纯净线,仓库名 KuroAdapter-Pure):纯 Java 实现的 `kurobridge-ws` v0.4.1 WS 服务端,Paper 插件形态。产品定位、快速开始与配置的用户面说明见根 [README](../README.md);工程红线与常用命令见 [AGENTS.md](../AGENTS.md)。本目录是开发者文档,按四个维度组织,`docs/` 根下仅此一份索引。
 
 ## 文档地图
 

@@ -8,7 +8,7 @@
 
 <p>
   <img src="https://img.shields.io/badge/角色-WS%20服务端-6366F1?style=flat-square&labelColor=18181B" alt="角色：WS 服务端">&emsp;
-  <img src="https://img.shields.io/badge/协议-kurobridge--ws%20v0.4.0-0EA5E9?style=flat-square&labelColor=18181B" alt="协议：kurobridge-ws v0.4.0">&emsp;
+  <img src="https://img.shields.io/badge/协议-kurobridge--ws%20v0.4.1-0EA5E9?style=flat-square&labelColor=18181B" alt="协议：kurobridge-ws v0.4.1">&emsp;
   <img src="https://img.shields.io/badge/Java-工具链%2025%20·%20release%208-10B981?style=flat-square&labelColor=18181B" alt="Java：工具链 25 · release 8">&emsp;
   <img src="https://img.shields.io/badge/许可-MIT-8B5CF6?style=flat-square&labelColor=18181B" alt="许可：MIT">
 </p>
@@ -37,7 +37,7 @@
 ```mermaid
 flowchart TB
     subgraph SSOT ["协议契约 SSOT · KuroProtocol（独立仓）"]
-        Proto["<b>@kuro-bridge/protocol ^0.4.0</b><br/><sub>kurobridge-ws v0.4.0 · Zod Schema · 对端规格书 · 16 份金样本</sub>"]
+        Proto["<b>@kuro-bridge/protocol ^0.4.1</b><br/><sub>kurobridge-ws v0.4.1 · Zod Schema · 对端规格书 · 16 份金样本</sub>"]
     end
 
     subgraph MC ["MC 侧 · WS 服务端（被动监听，绝不回连）"]
@@ -67,7 +67,7 @@ flowchart TB
 </details>
 
 * **本仓只做 Java**：协议编解码、WS 服务端与业务骨架全部 Java 手写，构建与运行不依赖 Node。
-* **与全量线行为等价**：契约 SSOT 同为 [KuroProtocol](https://github.com/Kuro-Bridge/KuroProtocol)（`kurobridge-ws` v0.4.0），以金样本一致性门禁逐帧对齐。
+* **与全量线行为等价**：契约 SSOT 同为 [KuroProtocol](https://github.com/Kuro-Bridge/KuroProtocol)（`kurobridge-ws` v0.4.1），以金样本一致性门禁逐帧对齐。
 
 ### 边界与职责（身份卡）
 

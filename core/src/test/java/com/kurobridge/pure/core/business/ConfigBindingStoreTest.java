@@ -46,6 +46,18 @@ class ConfigBindingStoreTest {
     }
 
     @Test
+    void 替换为相同集合不同顺序_noop返回false不通知() {
+        ConfigBindingStore store = new ConfigBindingStore(List.of("a", "b"));
+        List<String> notified = new ArrayList<>();
+        store.addChangeListener(() -> notified.add("fired"));
+
+        assertFalse(store.replace(List.of("b", "a")));
+
+        assertTrue(notified.isEmpty(), "仅顺序变化不应触发 bindings_updated 广播");
+        assertEquals(List.of("b", "a"), store.boundChannels());
+    }
+
+    @Test
     void 替换为空集_等于清空绑定() {
         ConfigBindingStore store = new ConfigBindingStore(List.of("a"));
         List<String> notified = new ArrayList<>();

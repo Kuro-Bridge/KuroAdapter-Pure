@@ -20,20 +20,19 @@ build/check 依赖图）：从 `ProtocolVersions.PROTOCOL_VERSION` 正则提取�
 2. **集合一致性**：SUMS 清单集合 == 目录下实际 `*.json` 集合（多出/缺失都报错）——
    旧"固定 16 份"份数守卫由此升级为内容守卫；
 3. **版本↔目录推导**：夹具目录名由 `ProtocolVersions.PROTOCOL_VERSION` 推导
-   （"0.4.0" → "v0.4"），推导目录必须存在且就是测试消费的目录（协议常量与夹具版本
+   （"0.4.1" → "v0.4"），推导目录必须存在且就是测试消费的目录（协议常量与夹具版本
    漂移即炸，不静默测旧目录）。
 
 ## 来源登记（当前 pin）
 
 | 项目 | 值 |
 |---|---|
-| 来源 | npm 包 `@kuro-bridge/protocol@0.4.0`（KuroProtocol ADR-003：金样本随主包分发） |
-| 上游 tag | `v0.4.0` = KuroProtocol commit `09a1131` |
-| tarball URL | `https://registry.npmjs.org/@kuro-bridge/protocol/-/protocol-0.4.0.tgz` |
-| dist.integrity | `sha512-bvEB4yuTu+Qr2w3MscdPQ1KYxlJ8dOW7eBPTuKgr7QN4BVcZmVTJHDFePe2XQLyBfziQMtIennf8RrsJyg+8yA==` |
-| 协议版本 | 0.4.0 |
+| 来源 | npm 包 `@kuro-bridge/protocol@0.4.1`（KuroProtocol ADR-003：金样本随主包分发） |
+| 上游 tag | `v0.4.1`（线协议与 `v0.4.0` 一致，`fixtures/v0.4/` 冻结） |
+| tarball URL | `https://registry.npmjs.org/@kuro-bridge/protocol/-/protocol-0.4.1.tgz` |
+| 协议版本 | 0.4.1 |
 | 目录 | `fixtures/v0.4/`（handshake 3 / frames 8 / tolerance 5，共 16 份 JSON + SHA256SUMS） |
-| 本表更新 | 2026-09-18：机制由 KuroProtocol 仓手拷改为 npm 包机械刷新（docs/history/FIXTURES-CONSUMER-2026-09-18.md，候选 b）。npm 包内 fixtures/v0.4 与原手拷件字节级一致已验证（含 SHA256SUMS 本体）；历史手拷来源：JSON commit `8a5b328`、SUMS commit `a7daa40` |
+| 本表更新 | 2026-12-04：协议版本对齐 `0.4.1`（线协议零变更，`fixtures/v0.4/` 继续有效）；原机制由 KuroProtocol 仓手拷改为 npm 包机械刷新（2026-09-18） |
 
 ## runbook
 

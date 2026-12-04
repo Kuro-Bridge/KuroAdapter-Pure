@@ -1,6 +1,6 @@
 # 线上格式与版本兼容
 
-kurobridge-ws v0.4.0 的帧在线上是一条 WebSocket **文本帧**,内容为单个 JSON object:
+kurobridge-ws v0.4.1 的帧在线上是一条 WebSocket **文本帧**,内容为单个 JSON object:
 
 ```json
 {"header": {"type": "chat", "id": "…"}, "body": {}}
@@ -56,7 +56,7 @@ kurobridge-ws v0.4.0 的帧在线上是一条 WebSocket **文本帧**,内容为�
 
 | 常量 | 值 | 语义 |
 | :--- | :--- | :--- |
-| `PROTOCOL_VERSION` | `0.4.0` | hello 期协商用;当前版本 = 品牌迁移 kurobot-ws → kurobridge-ws,帧形状零变化 |
+| `PROTOCOL_VERSION` | `0.4.1` | hello 期协商用;对齐 `@kuro-bridge/protocol@0.4.1`(线协议与 0.4.0 一致) |
 | `WS_SUBPROTOCOL` | `kurobridge-ws.v1` | WS 子协议(大版本门禁):升级握手缺失/不符即 HTTP 400 拒绝,不进协议层(机制见 [core-server.md](../modules/core-server.md)) |
 
 兼容判定 `VersionCompat.isCompatible(peer, server)`:两侧都解析出**主版本号**且相等即兼容,次/补丁位自由浮动;任一侧不满足 `主.次.补丁` 三元组格式即不兼容(主版本号超 int 上限按不兼容处理,防御性兜底)。
