@@ -36,11 +36,14 @@ KuroAdapter-Pure：KuroBridge 纯净线的**纯 Java Paper 插件**——kurobri
 ## 常用命令
 
 ```bash
-mise run build      # 门禁：编译 + spotlessCheck + 全部测试（= CI ./gradlew build）
-mise run format     # 格式化修复（spotlessApply；提交前跑）
-mise run jar        # 唯一产物 fat JAR（clean :paper:shadowJar → paper/build/libs/kuroadapter-pure-1.0.0.jar）
-mise run fixtures   # 金样本机械刷新（需网络；显式任务不挂 build 图，后续手工步骤见任务输出）
+mise run build        # 门禁：编译 + spotlessCheck + 全部测试（= CI ./gradlew build，人类使用）
+mise run build:quiet  # 静默门禁：仅输出错误与失败详情（gradlew build -q，AI 推荐）
+mise run format       # 格式化修复（spotlessApply；提交前跑）
+mise run jar          # 唯一产物 fat JAR（clean :paper:shadowJar → paper/build/libs/kuroadapter-pure-1.0.0.jar）
+mise run fixtures     # 金样本机械刷新（需网络；显式任务不挂 build 图，后续手工步骤见任务输出）
 ```
+
+- **AI 上下文节流指引**：日常验证优先使用单模块/单测静默命令，如 `mise exec java@25 -- ./gradlew :core:test -q --tests <ClassName>`，全量门禁走 `mise run build:quiet`，避免无故触发全量 Gradle 任务清单刷屏。
 
 - 构建入口 = mise tasks（定义于 `mise.toml [tasks]`，跨平台经 bash 执行 gradlew，mise exec
   保证 JDK 25——全局 `java` 是 21 不能用）。偶用 gradle 原生命令仍可

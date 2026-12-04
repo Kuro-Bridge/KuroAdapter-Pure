@@ -8,6 +8,11 @@ description = "门禁：编译 + spotlessCheck + 全部测试（= CI ./gradlew b
 run = "mise exec java@25 -- ./gradlew build"
 run_windows = "mise exec java@25 -- .\\gradlew.bat build"
 
+[tasks."build:quiet"]
+description = "静默门禁：仅输出错误与失败详情（编译 + spotlessCheck + 全部测试）"
+run = "mise exec java@25 -- ./gradlew build -q"
+run_windows = "mise exec java@25 -- .\\gradlew.bat build -q"
+
 [tasks.format]
 description = "格式化修复（spotlessApply，提交前跑）"
 run = "mise exec java@25 -- ./gradlew spotlessApply"
