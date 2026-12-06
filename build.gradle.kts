@@ -19,8 +19,11 @@ allprojects {
     }
 }
 
-// 所有模块统一的 Java 工具链、编译苛刻度与 Spotless（对齐主仓 ADR-011/ADR-015）
+// 所有叶子模块统一的 Java 工具链、编译苛刻度与 Spotless（对齐主仓 ADR-011/ADR-015）
 subprojects {
+    // 分组容器模块（如 :plugins）不应用 java/spotless，避免产出空壳 jar
+    if (childProjects.isNotEmpty()) return@subprojects
+
     apply(plugin = "java")
     apply(plugin = "com.diffplug.spotless")
 

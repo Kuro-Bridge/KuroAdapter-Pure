@@ -1,0 +1,10 @@
+{
+    "recommendations": [
+        // 1. UI & Icons
+        "pkief.material-icon-theme",
+        // 2. Editor Styles & Java
+        "editorconfig.editorconfig",
+        "vscjava.vscode-java-pack",
+        "vscjava.vscode-gradle",
+    ]
+}

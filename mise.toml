@@ -19,9 +19,14 @@ run = "mise exec java@25 -- ./gradlew spotlessApply"
 run_windows = "mise exec java@25 -- .\\gradlew.bat spotlessApply"
 
 [tasks.jar]
-description = "唯一产物 fat JAR：clean + :paper:shadowJar（build 可能 up-to-date 跳过重打，故先 clean）"
-run = "mise exec java@25 -- ./gradlew clean :paper:shadowJar"
-run_windows = "mise exec java@25 -- .\\gradlew.bat clean :paper:shadowJar"
+description = "插件端超级 Universal fat JAR：clean + :plugins:universal:shadowJar"
+run = "mise exec java@25 -- ./gradlew clean :plugins:universal:shadowJar"
+run_windows = "mise exec java@25 -- .\\gradlew.bat clean :plugins:universal:shadowJar"
+
+[tasks."mods:build"]
+description = "模组端家族独立构建（Composite Build：mods/）"
+run = "mise exec java@25 -- ./gradlew -p mods build"
+run_windows = "mise exec java@25 -- .\\gradlew.bat -p mods build"
 
 [tasks.fixtures]
 description = "金样本机械刷新（需网络；显式任务不挂 build 图，后续手工步骤见任务输出）"
