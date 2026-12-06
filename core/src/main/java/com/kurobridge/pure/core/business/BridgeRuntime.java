@@ -42,6 +42,7 @@ public final class BridgeRuntime {
     private volatile PureConfig config;
     private volatile ConfigBindingStore bindings;
     private volatile BridgeRelay relay;
+    private volatile WhitelistService whitelistService;
     private volatile PureWsServer server;
     private volatile ExecutorTimeoutScheduler timeoutScheduler;
     private volatile BusinessScheduler businessScheduler;
@@ -61,7 +62,18 @@ public final class BridgeRuntime {
             BusinessScheduler businessScheduler,
             Consumer<String> platformChatBroadcaster,
             Function<String, CompletableFuture<CommandResultBody>> commandExecutor) {
-        return start(businessScheduler, platformChatBroadcaster, commandExecutor, null);
+        return start(businessScheduler, platformChatBroadcaster, commandExecutor, null, null);
+    }
+
+    /**
+     * 启动配置引导与 WS 服务端（无白名单网关重载，代理端 Bungee/Velocity 及旧调用方保持向后兼容）。
+     */
+    public BridgeRelay start(
+            BusinessScheduler businessScheduler,
+            Consumer<String> platformChatBroadcaster,
+            Function<String, CompletableFuture<CommandResultBody>> commandExecutor,
+            Supplier<StatusBody> statusCollector) {
+        return start(businessScheduler, platformChatBroadcaster, commandExecutor, statusCollector, null);
     }
 
     /**
@@ -69,12 +81,14 @@ public final class BridgeRuntime {
      * {@link IllegalStateException}（调用方按需上报或中止插件启用）。
      *
      * @param statusCollector 可选平台状态采集器（非空时用于周期 status 上报与 query 实时采集）
+     * @param whitelistGateway 可选白名单网关（Bukkit/Paper 端传入 PaperWhitelistGateway）
      */
     public BridgeRelay start(
             BusinessScheduler businessScheduler,
             Consumer<String> platformChatBroadcaster,
             Function<String, CompletableFuture<CommandResultBody>> commandExecutor,
-            Supplier<StatusBody> statusCollector) {
+            Supplier<StatusBody> statusCollector,
+            WhitelistGateway whitelistGateway) {
         Objects.requireNonNull(businessScheduler, "businessScheduler");
         Objects.requireNonNull(platformChatBroadcaster, "platformChatBroadcaster");
         Objects.requireNonNull(commandExecutor, "commandExecutor");
@@ -86,10 +100,14 @@ public final class BridgeRuntime {
         BridgeRelay bridgeRelay = new BridgeRelay(
                 bindingStore,
                 ForwardRules.fromConfig(loaded.forward()),
-                new AdminTable(loaded.admins()),
+                new AdminTable(loaded.admins(), loaded.commands()),
                 platformChatBroadcaster,
                 commandExecutor,
                 logger);
+        bridgeRelay.replaceFormatter(MessageFormatter.fromConfig(loaded.display()));
+        WhitelistService wlService = new WhitelistService(
+                whitelistGateway, loaded.whitelist(), dataDir.resolve("whitelist-bindings.json"), logger);
+        bridgeRelay.setWhitelistService(wlService);
         bridgeRelay.setStatusCollector(statusCollector);
         bridgeRelay.setLiveQueryEnabled(loaded.status().liveQuery());
 
@@ -132,6 +150,7 @@ public final class BridgeRuntime {
         this.server = wsServer;
         this.bindings = bindingStore;
         this.relay = bridgeRelay;
+        this.whitelistService = wlService;
         this.config = loaded;
 
         bridgeRelay.attach(wsServer);
@@ -168,8 +187,8 @@ public final class BridgeRuntime {
         }
 
         currentBindings.replace(next.channels());
-        if (!next.admins().equals(current.admins())) {
-            currentRelay.replaceAdmins(new AdminTable(next.admins()));
+        if (!next.admins().equals(current.admins()) || !next.commands().equals(current.commands())) {
+            currentRelay.replaceAdmins(new AdminTable(next.admins(), next.commands()));
         }
         if (!next.forward().equals(current.forward())) {
             currentRelay.replaceRules(ForwardRules.fromConfig(next.forward()));
@@ -177,6 +196,15 @@ public final class BridgeRuntime {
         if (!next.status().equals(current.status())) {
             currentRelay.setLiveQueryEnabled(next.status().liveQuery());
             reschedulePeriodicStatus(next.status().intervalSeconds());
+        }
+        if (!next.display().equals(current.display())) {
+            currentRelay.replaceFormatter(MessageFormatter.fromConfig(next.display()));
+        }
+        if (!next.whitelist().equals(current.whitelist())) {
+            WhitelistService currentWl = this.whitelistService;
+            if (currentWl != null) {
+                currentWl.updateConfig(next.whitelist());
+            }
         }
         this.config = next;
 
@@ -218,6 +246,7 @@ public final class BridgeRuntime {
         statusCollector = null;
         bindings = null;
         relay = null;
+        whitelistService = null;
         config = null;
     }
 

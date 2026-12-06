@@ -232,4 +232,68 @@ class ConfigLoaderTest {
                 ConfigException.class,
                 () -> ConfigLoader.parse("{\"channels\":[],\"status\":{\"liveQuery\":\"yes\"}}"));
     }
+
+    @Test
+    void display与commands与whitelist段_完整解析与缺省值() {
+        PureConfig defaults = ConfigLoader.parse("{\"channels\":[]}");
+        assertEquals("", defaults.display().prefix());
+        assertEquals(
+                PureConfig.DisplayConfig.DEFAULT_PLATFORM_CHAT_FORMAT,
+                defaults.display().platformChatFormat());
+        assertTrue(defaults.display().translateColorCodes());
+        assertTrue(defaults.commands().publicAllowed().isEmpty());
+        assertTrue(defaults.commands().denied().isEmpty());
+        assertTrue(defaults.commands().groups().isEmpty());
+        assertEquals(false, defaults.whitelist().selfService());
+        assertEquals(false, defaults.whitelist().requireApproval());
+        assertEquals(1, defaults.whitelist().maxBindingsPerUser());
+
+        PureConfig custom = ConfigLoader.parse("{"
+                + "\"channels\":[\"100\"],"
+                + "\"admins\":[{\"channel\":\"100\",\"users\":[\"u1\"],\"allowedCommands\":[\"whitelist *\"],\"deniedCommands\":[\"stop\"]}],"
+                + "\"display\":{\"prefix\":\"&6[QQ] \",\"platformChatFormat\":\"{prefix}[{channel}] {sender}: {content}\",\"translateColorCodes\":false},"
+                + "\"commands\":{"
+                + "  \"publicAllowed\":[\"list\",\"tps\"],"
+                + "  \"denied\":[\"op\"],"
+                + "  \"groups\":[{\"name\":\"mod\",\"channels\":[\"100\"],\"users\":[\"u2\"],\"allowedCommands\":[\"kick\"],\"deniedCommands\":[\"ban\"]}]"
+                + "},"
+                + "\"whitelist\":{\"selfService\":true,\"requireApproval\":true,\"maxBindingsPerUser\":2,\"usernameRegex\":\"^[A-Za-z0-9_]{3,20}$\"}"
+                + "}");
+        assertEquals(List.of("whitelist *"), custom.admins().get(0).allowedCommands());
+        assertEquals(List.of("stop"), custom.admins().get(0).deniedCommands());
+        assertEquals("&6[QQ] ", custom.display().prefix());
+        assertEquals("{prefix}[{channel}] {sender}: {content}", custom.display().platformChatFormat());
+        assertEquals(false, custom.display().translateColorCodes());
+        assertEquals(List.of("list", "tps"), custom.commands().publicAllowed());
+        assertEquals(List.of("op"), custom.commands().denied());
+        assertEquals(1, custom.commands().groups().size());
+        assertEquals("mod", custom.commands().groups().get(0).name());
+        assertTrue(custom.whitelist().selfService());
+        assertTrue(custom.whitelist().requireApproval());
+        assertEquals(2, custom.whitelist().maxBindingsPerUser());
+        assertEquals("^[A-Za-z0-9_]{3,20}$", custom.whitelist().usernameRegex());
+    }
+
+    @Test
+    void display与commands与whitelist非法值_抛ConfigException() {
+        assertThrows(ConfigException.class, () -> ConfigLoader.parse("{\"channels\":[],\"display\":\"bad\"}"));
+        assertThrows(
+                ConfigException.class,
+                () -> ConfigLoader.parse("{\"channels\":[],\"display\":{\"platformChatFormat\":\"\"}}"));
+        assertThrows(
+                ConfigException.class,
+                () -> ConfigLoader.parse("{\"channels\":[],\"commands\":{\"publicAllowed\":[\"regex:[unclosed\"]}}"));
+        assertThrows(
+                ConfigException.class,
+                () -> ConfigLoader.parse("{\"channels\":[],\"commands\":{\"denied\":[\"regex:\"]}}"));
+        assertThrows(
+                ConfigException.class,
+                () -> ConfigLoader.parse("{\"channels\":[],\"commands\":{\"groups\":[{\"name\":\"\"}]}}"));
+        assertThrows(
+                ConfigException.class,
+                () -> ConfigLoader.parse("{\"channels\":[],\"whitelist\":{\"maxBindingsPerUser\":-1}}"));
+        assertThrows(
+                ConfigException.class,
+                () -> ConfigLoader.parse("{\"channels\":[],\"whitelist\":{\"usernameRegex\":\"[unclosed\"}}"));
+    }
 }

@@ -197,4 +197,102 @@ final class BridgeRuntimeTest {
             runtime.shutdown();
         }
     }
+
+    @Test
+    void hotReloadUpdatesDisplayFormatPublicCommandsAndWhitelistConfig(@TempDir Path tempDir) throws Exception {
+        Path configFile = tempDir.resolve(ConfigBootstrap.CONFIG_FILE_NAME);
+        Files.writeString(
+                configFile,
+                """
+                {
+                  "channels": ["100"],
+                  "token": "secret-token",
+                  "ws": { "host": "127.0.0.1" }
+                }
+                """);
+
+        List<String> broadcasts = new ArrayList<>();
+        List<String> addedWhitelist = new ArrayList<>();
+        WhitelistGateway gateway = new WhitelistGateway() {
+            @Override
+            public CompletableFuture<List<String>> list() {
+                return CompletableFuture.completedFuture(new ArrayList<>(addedWhitelist));
+            }
+
+            @Override
+            public CompletableFuture<Void> add(String player) {
+                addedWhitelist.add(player);
+                return CompletableFuture.completedFuture(null);
+            }
+
+            @Override
+            public CompletableFuture<Void> remove(String player) {
+                addedWhitelist.remove(player);
+                return CompletableFuture.completedFuture(null);
+            }
+        };
+
+        BridgeRuntime runtime = new BridgeRuntime(tempDir, "1.0.0", NOOP_LOGGER);
+        try {
+            BridgeRelay relay = runtime.start(
+                    DirectBusinessScheduler.INSTANCE,
+                    broadcasts::add,
+                    cmd -> CompletableFuture.completedFuture(CommandResultBody.success(List.of("ran:" + cmd))),
+                    null,
+                    gateway);
+
+            // Defaults: plain format, no public commands, whitelist self-service off
+            relay.onPlatformChat(new com.kurobridge.pure.core.protocol.message.PlatformChatBody("100", "Alice", "hi"));
+            assertEquals(List.of("<Alice> hi"), broadcasts);
+            assertFalse(relay.onCommand(new CommandBody("list", new CommandSource("100", "guest")))
+                    .join()
+                    .ok());
+            assertFalse(relay.onCommand(new CommandBody("whitelist bind Steve", new CommandSource("100", "guest")))
+                    .join()
+                    .ok());
+
+            // Hot reload display, commands.publicAllowed, whitelist.selfService
+            Files.writeString(
+                    configFile,
+                    """
+                    {
+                      "channels": ["100"],
+                      "token": "secret-token",
+                      "ws": { "host": "127.0.0.1" },
+                      "display": {
+                        "prefix": "&a[QQ] ",
+                        "platformChatFormat": "{prefix}{sender}: {content}",
+                        "translateColorCodes": true
+                      },
+                      "commands": {
+                        "publicAllowed": ["list"]
+                      },
+                      "whitelist": {
+                        "selfService": true,
+                        "requireApproval": false,
+                        "maxBindingsPerUser": 1
+                      }
+                    }
+                    """);
+
+            List<String> feedback = new ArrayList<>();
+            runtime.reload(feedback::add);
+            assertTrue(feedback.stream().anyMatch(line -> line.contains("消息展示格式")));
+            assertTrue(feedback.stream().anyMatch(line -> line.contains("命令权限配置")));
+            assertTrue(feedback.stream().anyMatch(line -> line.contains("白名单自助配置")));
+
+            relay.onPlatformChat(new com.kurobridge.pure.core.protocol.message.PlatformChatBody("100", "Bob", "yo"));
+            assertEquals(List.of("<Alice> hi", "\u00A7a[QQ] Bob: yo"), broadcasts);
+
+            assertTrue(relay.onCommand(new CommandBody("list", new CommandSource("100", "guest")))
+                    .join()
+                    .ok());
+            assertTrue(relay.onCommand(new CommandBody("whitelist bind Steve", new CommandSource("100", "guest")))
+                    .join()
+                    .ok());
+            assertEquals(List.of("Steve"), addedWhitelist);
+        } finally {
+            runtime.shutdown();
+        }
+    }
 }

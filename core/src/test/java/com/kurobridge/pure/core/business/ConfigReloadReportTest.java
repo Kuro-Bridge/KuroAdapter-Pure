@@ -64,4 +64,17 @@ class ConfigReloadReportTest {
         assertEquals(List.of("转发规则", "状态上报配置"), report.hotApplied());
         assertTrue(report.restartPending().isEmpty());
     }
+
+    @Test
+    void display与commands与whitelist变化_进已热更组() {
+        ConfigReloadReport report = ConfigReloadReport.diff(
+                parse("{\"channels\":[]}"),
+                parse("{\"channels\":[],"
+                        + "\"display\":{\"prefix\":\"&a[QQ] \"},"
+                        + "\"commands\":{\"publicAllowed\":[\"list\"]},"
+                        + "\"whitelist\":{\"selfService\":true}}"));
+
+        assertEquals(List.of("消息展示格式", "命令权限配置", "白名单自助配置"), report.hotApplied());
+        assertTrue(report.restartPending().isEmpty());
+    }
 }

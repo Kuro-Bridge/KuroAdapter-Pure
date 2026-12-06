@@ -154,4 +154,83 @@ final class BridgeRelayTest {
         current.set(new StatusBody(18.0, 0, 30L, List.of()));
         assertEquals(Optional.of(live2), relay.latestStatus());
     }
+
+    @Test
+    void platformChatUsesConfigurableFormatterAndSupportsHotReplace() {
+        ConfigBindingStore bindings = new ConfigBindingStore(List.of("100"));
+        List<String> broadcasts = new ArrayList<>();
+        BridgeRelay relay = new BridgeRelay(
+                bindings,
+                ForwardRules.EMPTY,
+                new AdminTable(List.of()),
+                broadcasts::add,
+                cmd -> CompletableFuture.completedFuture(CommandResultBody.success(List.of())),
+                NOOP_LOGGER);
+
+        relay.replaceFormatter(MessageFormatter.fromConfig(
+                new PureConfig.DisplayConfig("&a[QQ] ", "{prefix}[{channel}] &b{sender}&r: {content}", true)));
+        relay.onPlatformChat(new PlatformChatBody("100", "Alice", "hello"));
+        assertEquals(List.of("\u00A7a[QQ] [100] \u00A7bAlice\u00A7r: hello"), broadcasts);
+
+        relay.replaceFormatter(
+                MessageFormatter.fromConfig(new PureConfig.DisplayConfig("", "{sender} >> {content}", false)));
+        relay.onPlatformChat(new PlatformChatBody("100", "Bob", "world"));
+        assertEquals(List.of("\u00A7a[QQ] [100] \u00A7bAlice\u00A7r: hello", "Bob >> world"), broadcasts);
+    }
+
+    @Test
+    void publicCommandsAllowedForGuestsWhileForbiddenCommandsLogWarn() {
+        ConfigBindingStore bindings = new ConfigBindingStore(List.of("100"));
+        List<String> warnings = new ArrayList<>();
+        KbLogger recordingLogger = new KbLogger() {
+            @Override
+            public void debug(String message) {}
+
+            @Override
+            public void info(String message) {}
+
+            @Override
+            public void warn(String message) {
+                warnings.add(message);
+            }
+
+            @Override
+            public void error(String message, Throwable error) {}
+        };
+
+        List<String> executed = new ArrayList<>();
+        AdminTable admins = new AdminTable(
+                List.of(new PureConfig.AdminMapping("100", List.of("admin1"), List.of("*"), List.of("stop"))),
+                new PureConfig.CommandPolicyConfig(List.of("list"), List.of(), List.of()));
+        BridgeRelay relay = new BridgeRelay(
+                bindings,
+                ForwardRules.EMPTY,
+                admins,
+                msg -> {},
+                cmd -> {
+                    executed.add(cmd);
+                    return CompletableFuture.completedFuture(CommandResultBody.success(List.of("ok:" + cmd)));
+                },
+                recordingLogger);
+
+        // Guest allowed to run `list` in bound channel
+        CommandResultBody guestList = relay.onCommand(new CommandBody("list", new CommandSource("100", "guest")))
+                .join();
+        assertTrue(guestList.ok());
+        assertEquals(List.of("list"), executed);
+
+        // Guest denied `say hi` and warn logged
+        CommandResultBody guestSay = relay.onCommand(new CommandBody("say hi", new CommandSource("100", "guest")))
+                .join();
+        assertFalse(guestSay.ok());
+        assertEquals("forbidden", guestSay.error());
+        assertEquals(1, warnings.size());
+
+        // Admin denied `stop` due to deniedCommands
+        CommandResultBody adminStop = relay.onCommand(new CommandBody("stop", new CommandSource("100", "admin1")))
+                .join();
+        assertFalse(adminStop.ok());
+        assertEquals("forbidden", adminStop.error());
+        assertEquals(2, warnings.size());
+    }
 }

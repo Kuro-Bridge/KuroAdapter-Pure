@@ -79,7 +79,10 @@ public final class ConfigLoader {
         String serverId = parseServer(root.get("server"));
         PureConfig.ForwardConfig forward = parseForward(root.get("forward"));
         PureConfig.StatusConfig status = parseStatus(root.get("status"));
-        return new PureConfig(channels, token, admins, ws, serverId, forward, status);
+        PureConfig.DisplayConfig display = parseDisplay(root.get("display"));
+        PureConfig.CommandPolicyConfig commands = parseCommands(root.get("commands"));
+        PureConfig.WhitelistConfig whitelist = parseWhitelist(root.get("whitelist"));
+        return new PureConfig(channels, token, admins, ws, serverId, forward, status, display, commands, whitelist);
     }
 
     private static List<String> parseChannels(JsonNode node) {
@@ -139,7 +142,12 @@ public final class ConfigLoader {
                     users.add(user.asText()); // users 去重保序
                 }
             }
-            byChannel.putIfAbsent(channelNode.asText(), new PureConfig.AdminMapping(channelNode.asText(), users));
+            List<String> allowedCommands =
+                    parseCommandRules(element.get("allowedCommands"), "admins[].allowedCommands");
+            List<String> deniedCommands = parseCommandRules(element.get("deniedCommands"), "admins[].deniedCommands");
+            byChannel.putIfAbsent(
+                    channelNode.asText(),
+                    new PureConfig.AdminMapping(channelNode.asText(), users, allowedCommands, deniedCommands));
         }
         return Collections.unmodifiableList(new ArrayList<>(byChannel.values()));
     }
@@ -274,6 +282,138 @@ public final class ConfigLoader {
         }
         boolean liveQuery = parseOptionalBoolean(node.get("liveQuery"), "status.liveQuery", true);
         return new PureConfig.StatusConfig(intervalSeconds, liveQuery);
+    }
+
+    private static PureConfig.DisplayConfig parseDisplay(JsonNode node) {
+        if (node == null || node.isNull()) {
+            return PureConfig.DisplayConfig.defaults();
+        }
+        if (!node.isObject()) {
+            throw new ConfigException("display 必须是对象");
+        }
+        String prefix = PureConfig.DisplayConfig.DEFAULT_PREFIX;
+        JsonNode prefixNode = node.get("prefix");
+        if (prefixNode != null && !prefixNode.isNull()) {
+            if (!prefixNode.isTextual()) {
+                throw new ConfigException("display.prefix 必须是字符串");
+            }
+            prefix = prefixNode.asText();
+        }
+        String platformChatFormat = PureConfig.DisplayConfig.DEFAULT_PLATFORM_CHAT_FORMAT;
+        JsonNode formatNode = node.get("platformChatFormat");
+        if (formatNode != null && !formatNode.isNull()) {
+            if (!formatNode.isTextual() || formatNode.asText().isEmpty()) {
+                throw new ConfigException("display.platformChatFormat 必须是非空字符串");
+            }
+            platformChatFormat = formatNode.asText();
+        }
+        boolean translateColorCodes =
+                parseOptionalBoolean(node.get("translateColorCodes"), "display.translateColorCodes", true);
+        return new PureConfig.DisplayConfig(prefix, platformChatFormat, translateColorCodes);
+    }
+
+    private static PureConfig.CommandPolicyConfig parseCommands(JsonNode node) {
+        if (node == null || node.isNull()) {
+            return PureConfig.CommandPolicyConfig.defaults();
+        }
+        if (!node.isObject()) {
+            throw new ConfigException("commands 必须是对象");
+        }
+        List<String> publicAllowed = parseCommandRules(node.get("publicAllowed"), "commands.publicAllowed");
+        List<String> denied = parseCommandRules(node.get("denied"), "commands.denied");
+        List<PureConfig.CommandGroup> groups = parseCommandGroups(node.get("groups"));
+        return new PureConfig.CommandPolicyConfig(publicAllowed, denied, groups);
+    }
+
+    private static List<PureConfig.CommandGroup> parseCommandGroups(JsonNode node) {
+        if (node == null || node.isNull()) {
+            return Collections.emptyList();
+        }
+        if (!node.isArray()) {
+            throw new ConfigException("commands.groups 必须是权限组对象数组");
+        }
+        List<PureConfig.CommandGroup> groups = new ArrayList<>(node.size());
+        for (JsonNode element : node) {
+            if (!element.isObject()) {
+                throw new ConfigException("commands.groups 的条目必须是对象");
+            }
+            JsonNode nameNode = element.get("name");
+            if (nameNode == null || !nameNode.isTextual() || nameNode.asText().isEmpty()) {
+                throw new ConfigException("commands.groups[].name 必须是非空字符串");
+            }
+            List<String> channels =
+                    parseOptionalNonEmptyStringArray(element.get("channels"), "commands.groups[].channels");
+            JsonNode usersNode = element.get("users");
+            if (usersNode == null || !usersNode.isArray()) {
+                throw new ConfigException("commands.groups[].users 必须是字符串数组");
+            }
+            List<String> users = parseOptionalNonEmptyStringArray(usersNode, "commands.groups[].users");
+            List<String> allowedCommands =
+                    parseCommandRules(element.get("allowedCommands"), "commands.groups[].allowedCommands");
+            List<String> deniedCommands =
+                    parseCommandRules(element.get("deniedCommands"), "commands.groups[].deniedCommands");
+            groups.add(
+                    new PureConfig.CommandGroup(nameNode.asText(), channels, users, allowedCommands, deniedCommands));
+        }
+        return groups;
+    }
+
+    private static List<String> parseCommandRules(JsonNode node, String field) {
+        List<String> rules = parseOptionalNonEmptyStringArray(node, field);
+        for (String rule : rules) {
+            if (rule.startsWith("regex:")) {
+                String expr = rule.substring("regex:".length());
+                if (expr.isEmpty()) {
+                    throw new ConfigException(field + " 包含空的正则表达式规则：" + rule);
+                }
+                try {
+                    Pattern.compile(expr);
+                } catch (PatternSyntaxException invalid) {
+                    throw new ConfigException(field + " 包含非法正则表达式：" + rule, invalid);
+                }
+            }
+        }
+        return rules;
+    }
+
+    private static PureConfig.WhitelistConfig parseWhitelist(JsonNode node) {
+        if (node == null || node.isNull()) {
+            return PureConfig.WhitelistConfig.defaults();
+        }
+        if (!node.isObject()) {
+            throw new ConfigException("whitelist 必须是对象");
+        }
+        boolean selfService = parseOptionalBoolean(node.get("selfService"), "whitelist.selfService", false);
+        boolean requireApproval = parseOptionalBoolean(node.get("requireApproval"), "whitelist.requireApproval", false);
+        int maxBindingsPerUser = PureConfig.WhitelistConfig.DEFAULT_MAX_BINDINGS_PER_USER;
+        JsonNode maxNode = node.get("maxBindingsPerUser");
+        if (maxNode != null && !maxNode.isNull()) {
+            boolean integral = maxNode.isIntegralNumber()
+                    || maxNode.isFloatingPointNumber()
+                            && !Double.isInfinite(maxNode.doubleValue())
+                            && maxNode.doubleValue() == Math.rint(maxNode.doubleValue());
+            if (!maxNode.isNumber()
+                    || !integral
+                    || maxNode.longValue() < 0
+                    || maxNode.longValue() > Integer.MAX_VALUE) {
+                throw new ConfigException("whitelist.maxBindingsPerUser 必须是 >=0 的整数");
+            }
+            maxBindingsPerUser = (int) maxNode.longValue();
+        }
+        String usernameRegex = PureConfig.WhitelistConfig.DEFAULT_USERNAME_REGEX;
+        JsonNode regexNode = node.get("usernameRegex");
+        if (regexNode != null && !regexNode.isNull()) {
+            if (!regexNode.isTextual() || regexNode.asText().isEmpty()) {
+                throw new ConfigException("whitelist.usernameRegex 必须是非空字符串");
+            }
+            try {
+                Pattern.compile(regexNode.asText());
+            } catch (PatternSyntaxException invalid) {
+                throw new ConfigException("whitelist.usernameRegex 不是合法正则表达式：" + regexNode.asText(), invalid);
+            }
+            usernameRegex = regexNode.asText();
+        }
+        return new PureConfig.WhitelistConfig(selfService, requireApproval, maxBindingsPerUser, usernameRegex);
     }
 
     private static boolean parseOptionalBoolean(JsonNode node, String field, boolean defaultValue) {

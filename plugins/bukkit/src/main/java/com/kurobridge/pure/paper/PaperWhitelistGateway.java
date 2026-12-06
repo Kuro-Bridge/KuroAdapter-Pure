@@ -35,12 +35,37 @@ public final class PaperWhitelistGateway implements WhitelistGateway {
 
     @Override
     public CompletableFuture<Void> add(String player) {
-        return voidResult(dispatcher.execute("whitelist add " + player));
+        String safe = sanitizePlayer(player);
+        if (safe == null) {
+            return WhitelistGateway.failed(new IllegalArgumentException("非法玩家名：" + player));
+        }
+        return voidResult(dispatcher.execute("whitelist add " + safe));
     }
 
     @Override
     public CompletableFuture<Void> remove(String player) {
-        return voidResult(dispatcher.execute("whitelist remove " + player));
+        String safe = sanitizePlayer(player);
+        if (safe == null) {
+            return WhitelistGateway.failed(new IllegalArgumentException("非法玩家名：" + player));
+        }
+        return voidResult(dispatcher.execute("whitelist remove " + safe));
+    }
+
+    private static String sanitizePlayer(String player) {
+        if (player == null) {
+            return null;
+        }
+        String trimmed = player.trim();
+        if (trimmed.isEmpty()) {
+            return null;
+        }
+        for (int i = 0; i < trimmed.length(); i++) {
+            char c = trimmed.charAt(i);
+            if (Character.isWhitespace(c) || Character.isISOControl(c)) {
+                return null;
+            }
+        }
+        return trimmed;
     }
 
     private static CompletableFuture<Void> voidResult(CommandResultBody result) {

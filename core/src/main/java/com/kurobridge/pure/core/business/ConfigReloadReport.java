@@ -40,6 +40,15 @@ public final class ConfigReloadReport {
         if (!previous.status().equals(next.status())) {
             hot.add("状态上报配置");
         }
+        if (!previous.display().equals(next.display())) {
+            hot.add("消息展示格式");
+        }
+        if (!previous.commands().equals(next.commands())) {
+            hot.add("命令权限配置");
+        }
+        if (!previous.whitelist().equals(next.whitelist())) {
+            hot.add("白名单自助配置");
+        }
 
         List<String> pending = new ArrayList<>();
         if (!previous.token().equals(next.token())) {

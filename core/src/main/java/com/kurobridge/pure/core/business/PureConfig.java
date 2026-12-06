@@ -11,9 +11,11 @@ import java.util.Objects;
 
 /**
  * 配置模型：channels（必填可空，去重保序）、token（缺省 "" = 不鉴权）、admins（缺省 []，
- * channel 与 users 各自去重保序）、ws（整段缺省 = null，即动态端口 + 全部接口）、
- * serverId（server.id 缺省 {@link #DEFAULT_SERVER_ID}，进程固定，改后须重启）、
- * forward（转发策略与内容过滤，可热更）、status（周期上报间隔与实时查询开关，可热更）。
+ * channel 与 users 各自去重保序，支持可选 allowedCommands/deniedCommands）、ws（整段缺省 = null，
+ * 即动态端口 + 全部接口）、serverId（server.id 缺省 {@link #DEFAULT_SERVER_ID}，进程固定，改后须重启）、
+ * forward（转发策略与内容过滤，可热更）、status（周期上报间隔与实时查询开关，可热更）、
+ * display（平台→游戏消息展示格式，可热更）、commands（细粒度命令权限与普通群友白名单，可热更）、
+ * whitelist（白名单自助/审批配置，可热更）。
  */
 public final class PureConfig {
 
@@ -27,9 +29,22 @@ public final class PureConfig {
     private final String serverId;
     private final ForwardConfig forward;
     private final StatusConfig status;
+    private final DisplayConfig display;
+    private final CommandPolicyConfig commands;
+    private final WhitelistConfig whitelist;
 
     public PureConfig(List<String> channels, String token, List<AdminMapping> admins, WsListen ws, String serverId) {
-        this(channels, token, admins, ws, serverId, ForwardConfig.defaults(), StatusConfig.defaults());
+        this(
+                channels,
+                token,
+                admins,
+                ws,
+                serverId,
+                ForwardConfig.defaults(),
+                StatusConfig.defaults(),
+                DisplayConfig.defaults(),
+                CommandPolicyConfig.defaults(),
+                WhitelistConfig.defaults());
     }
 
     public PureConfig(
@@ -40,6 +55,30 @@ public final class PureConfig {
             String serverId,
             ForwardConfig forward,
             StatusConfig status) {
+        this(
+                channels,
+                token,
+                admins,
+                ws,
+                serverId,
+                forward,
+                status,
+                DisplayConfig.defaults(),
+                CommandPolicyConfig.defaults(),
+                WhitelistConfig.defaults());
+    }
+
+    public PureConfig(
+            List<String> channels,
+            String token,
+            List<AdminMapping> admins,
+            WsListen ws,
+            String serverId,
+            ForwardConfig forward,
+            StatusConfig status,
+            DisplayConfig display,
+            CommandPolicyConfig commands,
+            WhitelistConfig whitelist) {
         this.channels = Collections.unmodifiableList(new ArrayList<>(channels));
         this.token = token;
         this.admins = Collections.unmodifiableList(new ArrayList<>(admins));
@@ -47,9 +86,12 @@ public final class PureConfig {
         this.serverId = serverId == null ? DEFAULT_SERVER_ID : serverId; // 空串由 ConfigLoader 解析期拒绝，此处只兜 null
         this.forward = forward == null ? ForwardConfig.defaults() : forward;
         this.status = status == null ? StatusConfig.defaults() : status;
+        this.display = display == null ? DisplayConfig.defaults() : display;
+        this.commands = commands == null ? CommandPolicyConfig.defaults() : commands;
+        this.whitelist = whitelist == null ? WhitelistConfig.defaults() : whitelist;
     }
 
-    /** 解析层缺省：无绑定、不鉴权、无管理员、无 ws 段、serverId 默认、转发全开、status 默认。 */
+    /** 解析层缺省：无绑定、不鉴权、无管理员、无 ws 段、serverId 默认、转发全开、status/display/commands/whitelist 默认。 */
     public static PureConfig defaults() {
         return new PureConfig(
                 Collections.emptyList(),
@@ -58,7 +100,10 @@ public final class PureConfig {
                 null,
                 DEFAULT_SERVER_ID,
                 ForwardConfig.defaults(),
-                StatusConfig.defaults());
+                StatusConfig.defaults(),
+                DisplayConfig.defaults(),
+                CommandPolicyConfig.defaults(),
+                WhitelistConfig.defaults());
     }
 
     public List<String> channels() {
@@ -89,6 +134,18 @@ public final class PureConfig {
         return status;
     }
 
+    public DisplayConfig display() {
+        return display;
+    }
+
+    public CommandPolicyConfig commands() {
+        return commands;
+    }
+
+    public WhitelistConfig whitelist() {
+        return whitelist;
+    }
+
     @Override
     public boolean equals(Object obj) {
         if (this == obj) {
@@ -104,29 +161,46 @@ public final class PureConfig {
                 && Objects.equals(ws, other.ws)
                 && Objects.equals(serverId, other.serverId)
                 && Objects.equals(forward, other.forward)
-                && Objects.equals(status, other.status);
+                && Objects.equals(status, other.status)
+                && Objects.equals(display, other.display)
+                && Objects.equals(commands, other.commands)
+                && Objects.equals(whitelist, other.whitelist);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(channels, token, admins, ws, serverId, forward, status);
+        return Objects.hash(channels, token, admins, ws, serverId, forward, status, display, commands, whitelist);
     }
 
     @Override
     public String toString() {
         return "PureConfig[channels=" + channels + ", token=" + token + ", admins=" + admins + ", ws=" + ws
-                + ", serverId=" + serverId + ", forward=" + forward + ", status=" + status + "]";
+                + ", serverId=" + serverId + ", forward=" + forward + ", status=" + status + ", display=" + display
+                + ", commands=" + commands + ", whitelist=" + whitelist + "]";
     }
 
-    /** 群管理员映射：channel 命中且 userId 在 users 内 → command 放行。 */
+    /** 群管理员映射：channel 命中且 userId 在 users 内 → 按 allowedCommands/deniedCommands 放行。 */
     public static final class AdminMapping {
 
         private final String channel;
         private final List<String> users;
+        private final List<String> allowedCommands;
+        private final List<String> deniedCommands;
 
         public AdminMapping(String channel, List<String> users) {
+            this(channel, users, Collections.emptyList(), Collections.emptyList());
+        }
+
+        public AdminMapping(
+                String channel, List<String> users, List<String> allowedCommands, List<String> deniedCommands) {
             this.channel = channel;
-            this.users = users;
+            this.users = users == null ? Collections.emptyList() : Collections.unmodifiableList(new ArrayList<>(users));
+            this.allowedCommands = allowedCommands == null
+                    ? Collections.emptyList()
+                    : Collections.unmodifiableList(new ArrayList<>(allowedCommands));
+            this.deniedCommands = deniedCommands == null
+                    ? Collections.emptyList()
+                    : Collections.unmodifiableList(new ArrayList<>(deniedCommands));
         }
 
         public String channel() {
@@ -135,6 +209,14 @@ public final class PureConfig {
 
         public List<String> users() {
             return users;
+        }
+
+        public List<String> allowedCommands() {
+            return allowedCommands;
+        }
+
+        public List<String> deniedCommands() {
+            return deniedCommands;
         }
 
         @Override
@@ -146,17 +228,21 @@ public final class PureConfig {
                 return false;
             }
             AdminMapping other = (AdminMapping) obj;
-            return Objects.equals(channel, other.channel) && Objects.equals(users, other.users);
+            return Objects.equals(channel, other.channel)
+                    && Objects.equals(users, other.users)
+                    && Objects.equals(allowedCommands, other.allowedCommands)
+                    && Objects.equals(deniedCommands, other.deniedCommands);
         }
 
         @Override
         public int hashCode() {
-            return Objects.hash(channel, users);
+            return Objects.hash(channel, users, allowedCommands, deniedCommands);
         }
 
         @Override
         public String toString() {
-            return "AdminMapping[channel=" + channel + ", users=" + users + "]";
+            return "AdminMapping[channel=" + channel + ", users=" + users + ", allowedCommands=" + allowedCommands
+                    + ", deniedCommands=" + deniedCommands + "]";
         }
     }
 
@@ -338,6 +424,268 @@ public final class PureConfig {
         @Override
         public String toString() {
             return "StatusConfig[intervalSeconds=" + intervalSeconds + ", liveQuery=" + liveQuery + "]";
+        }
+    }
+
+    /** 平台→游戏消息展示格式配置（支持 {prefix}/{channel}/{sender}/{content} 与 &/&#RRGGBB 颜色代码）。可热更。 */
+    public static final class DisplayConfig {
+
+        public static final String DEFAULT_PREFIX = "";
+        public static final String DEFAULT_PLATFORM_CHAT_FORMAT = "{prefix}<{sender}> {content}";
+
+        private final String prefix;
+        private final String platformChatFormat;
+        private final boolean translateColorCodes;
+
+        public DisplayConfig(String prefix, String platformChatFormat, boolean translateColorCodes) {
+            this.prefix = prefix == null ? DEFAULT_PREFIX : prefix;
+            this.platformChatFormat = platformChatFormat == null || platformChatFormat.isEmpty()
+                    ? DEFAULT_PLATFORM_CHAT_FORMAT
+                    : platformChatFormat;
+            this.translateColorCodes = translateColorCodes;
+        }
+
+        public static DisplayConfig defaults() {
+            return new DisplayConfig(DEFAULT_PREFIX, DEFAULT_PLATFORM_CHAT_FORMAT, true);
+        }
+
+        public String prefix() {
+            return prefix;
+        }
+
+        public String platformChatFormat() {
+            return platformChatFormat;
+        }
+
+        public boolean translateColorCodes() {
+            return translateColorCodes;
+        }
+
+        @Override
+        public boolean equals(Object obj) {
+            if (this == obj) {
+                return true;
+            }
+            if (!(obj instanceof DisplayConfig)) {
+                return false;
+            }
+            DisplayConfig other = (DisplayConfig) obj;
+            return translateColorCodes == other.translateColorCodes
+                    && Objects.equals(prefix, other.prefix)
+                    && Objects.equals(platformChatFormat, other.platformChatFormat);
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hash(prefix, platformChatFormat, translateColorCodes);
+        }
+
+        @Override
+        public String toString() {
+            return "DisplayConfig[prefix=" + prefix + ", platformChatFormat=" + platformChatFormat
+                    + ", translateColorCodes=" + translateColorCodes + "]";
+        }
+    }
+
+    /** 命名权限组：可跨频道或按频道列表授予指定用户 allowedCommands/deniedCommands。 */
+    public static final class CommandGroup {
+
+        private final String name;
+        private final List<String> channels;
+        private final List<String> users;
+        private final List<String> allowedCommands;
+        private final List<String> deniedCommands;
+
+        public CommandGroup(
+                String name,
+                List<String> channels,
+                List<String> users,
+                List<String> allowedCommands,
+                List<String> deniedCommands) {
+            this.name = name;
+            this.channels = channels == null
+                    ? Collections.emptyList()
+                    : Collections.unmodifiableList(new ArrayList<>(channels));
+            this.users = users == null ? Collections.emptyList() : Collections.unmodifiableList(new ArrayList<>(users));
+            this.allowedCommands = allowedCommands == null
+                    ? Collections.emptyList()
+                    : Collections.unmodifiableList(new ArrayList<>(allowedCommands));
+            this.deniedCommands = deniedCommands == null
+                    ? Collections.emptyList()
+                    : Collections.unmodifiableList(new ArrayList<>(deniedCommands));
+        }
+
+        public String name() {
+            return name;
+        }
+
+        public List<String> channels() {
+            return channels;
+        }
+
+        public List<String> users() {
+            return users;
+        }
+
+        public List<String> allowedCommands() {
+            return allowedCommands;
+        }
+
+        public List<String> deniedCommands() {
+            return deniedCommands;
+        }
+
+        @Override
+        public boolean equals(Object obj) {
+            if (this == obj) {
+                return true;
+            }
+            if (!(obj instanceof CommandGroup)) {
+                return false;
+            }
+            CommandGroup other = (CommandGroup) obj;
+            return Objects.equals(name, other.name)
+                    && Objects.equals(channels, other.channels)
+                    && Objects.equals(users, other.users)
+                    && Objects.equals(allowedCommands, other.allowedCommands)
+                    && Objects.equals(deniedCommands, other.deniedCommands);
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hash(name, channels, users, allowedCommands, deniedCommands);
+        }
+
+        @Override
+        public String toString() {
+            return "CommandGroup[name=" + name + ", channels=" + channels + ", users=" + users + ", allowedCommands="
+                    + allowedCommands + ", deniedCommands=" + deniedCommands + "]";
+        }
+    }
+
+    /** 细粒度命令权限配置：普通群友安全命令白名单 + 全局命令黑名单 + 权限组。可热更。 */
+    public static final class CommandPolicyConfig {
+
+        private final List<String> publicAllowed;
+        private final List<String> denied;
+        private final List<CommandGroup> groups;
+
+        public CommandPolicyConfig(List<String> publicAllowed, List<String> denied, List<CommandGroup> groups) {
+            this.publicAllowed = publicAllowed == null
+                    ? Collections.emptyList()
+                    : Collections.unmodifiableList(new ArrayList<>(publicAllowed));
+            this.denied =
+                    denied == null ? Collections.emptyList() : Collections.unmodifiableList(new ArrayList<>(denied));
+            this.groups =
+                    groups == null ? Collections.emptyList() : Collections.unmodifiableList(new ArrayList<>(groups));
+        }
+
+        public static CommandPolicyConfig defaults() {
+            return new CommandPolicyConfig(Collections.emptyList(), Collections.emptyList(), Collections.emptyList());
+        }
+
+        public List<String> publicAllowed() {
+            return publicAllowed;
+        }
+
+        public List<String> denied() {
+            return denied;
+        }
+
+        public List<CommandGroup> groups() {
+            return groups;
+        }
+
+        @Override
+        public boolean equals(Object obj) {
+            if (this == obj) {
+                return true;
+            }
+            if (!(obj instanceof CommandPolicyConfig)) {
+                return false;
+            }
+            CommandPolicyConfig other = (CommandPolicyConfig) obj;
+            return Objects.equals(publicAllowed, other.publicAllowed)
+                    && Objects.equals(denied, other.denied)
+                    && Objects.equals(groups, other.groups);
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hash(publicAllowed, denied, groups);
+        }
+
+        @Override
+        public String toString() {
+            return "CommandPolicyConfig[publicAllowed=" + publicAllowed + ", denied=" + denied + ", groups=" + groups
+                    + "]";
+        }
+    }
+
+    /** 白名单自助/审批配置。可热更。 */
+    public static final class WhitelistConfig {
+
+        public static final int DEFAULT_MAX_BINDINGS_PER_USER = 1;
+        public static final String DEFAULT_USERNAME_REGEX = "^[A-Za-z0-9_]{3,16}$";
+
+        private final boolean selfService;
+        private final boolean requireApproval;
+        private final int maxBindingsPerUser;
+        private final String usernameRegex;
+
+        public WhitelistConfig(
+                boolean selfService, boolean requireApproval, int maxBindingsPerUser, String usernameRegex) {
+            this.selfService = selfService;
+            this.requireApproval = requireApproval;
+            this.maxBindingsPerUser = maxBindingsPerUser;
+            this.usernameRegex =
+                    usernameRegex == null || usernameRegex.isEmpty() ? DEFAULT_USERNAME_REGEX : usernameRegex;
+        }
+
+        public static WhitelistConfig defaults() {
+            return new WhitelistConfig(false, false, DEFAULT_MAX_BINDINGS_PER_USER, DEFAULT_USERNAME_REGEX);
+        }
+
+        public boolean selfService() {
+            return selfService;
+        }
+
+        public boolean requireApproval() {
+            return requireApproval;
+        }
+
+        public int maxBindingsPerUser() {
+            return maxBindingsPerUser;
+        }
+
+        public String usernameRegex() {
+            return usernameRegex;
+        }
+
+        @Override
+        public boolean equals(Object obj) {
+            if (this == obj) {
+                return true;
+            }
+            if (!(obj instanceof WhitelistConfig)) {
+                return false;
+            }
+            WhitelistConfig other = (WhitelistConfig) obj;
+            return selfService == other.selfService
+                    && requireApproval == other.requireApproval
+                    && maxBindingsPerUser == other.maxBindingsPerUser
+                    && Objects.equals(usernameRegex, other.usernameRegex);
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hash(selfService, requireApproval, maxBindingsPerUser, usernameRegex);
+        }
+
+        @Override
+        public String toString() {
+            return "WhitelistConfig[selfService=" + selfService + ", requireApproval=" + requireApproval
+                    + ", maxBindingsPerUser=" + maxBindingsPerUser + ", usernameRegex=" + usernameRegex + "]";
         }
     }
 }

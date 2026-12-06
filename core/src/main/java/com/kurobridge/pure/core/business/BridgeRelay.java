@@ -41,6 +41,8 @@ public final class BridgeRelay implements BusinessHooks {
     private final BindingStore bindings;
     private volatile ForwardRules rules;
     private volatile AdminTable admins;
+    private volatile MessageFormatter messageFormatter;
+    private volatile WhitelistService whitelistService;
     private final Consumer<String> platformChatBroadcaster;
     private final Function<String, CompletableFuture<CommandResultBody>> commandExecutor;
     private final KbLogger logger;
@@ -59,6 +61,7 @@ public final class BridgeRelay implements BusinessHooks {
         this.bindings = Objects.requireNonNull(bindings, "bindings");
         this.rules = Objects.requireNonNull(rules, "rules");
         this.admins = Objects.requireNonNull(admins, "admins");
+        this.messageFormatter = MessageFormatter.defaults();
         this.platformChatBroadcaster = Objects.requireNonNull(platformChatBroadcaster, "platformChatBroadcaster");
         this.commandExecutor = Objects.requireNonNull(commandExecutor, "commandExecutor");
         this.logger = Objects.requireNonNull(logger, "logger");
@@ -77,6 +80,16 @@ public final class BridgeRelay implements BusinessHooks {
     /** 转发规则原子换入（reload 用；volatile 交换，语义 = 下一次转发判定即用新规则）。 */
     public void replaceRules(ForwardRules next) {
         this.rules = Objects.requireNonNull(next, "next");
+    }
+
+    /** 消息展示格式化器原子换入（reload 用；volatile 交换，语义 = 下一次平台聊天即用新格式）。 */
+    public void replaceFormatter(MessageFormatter next) {
+        this.messageFormatter = Objects.requireNonNull(next, "next");
+    }
+
+    /** 注入白名单自助与审批服务（可选；Bukkit/Paper 端接入 PaperWhitelistGateway）。 */
+    public void setWhitelistService(WhitelistService whitelistService) {
+        this.whitelistService = whitelistService;
     }
 
     /** 注入平台实时状态采集器（可选；用于 query status/players 实时采样）。 */
@@ -157,7 +170,8 @@ public final class BridgeRelay implements BusinessHooks {
     // ---- BusinessHooks：WS 入站 → 游戏 ----
 
     /**
-     * 平台→游戏聊天：绑定频道过滤 + 转发规则过滤（未绑定或被拦截 → debug 丢弃）→ 全服广播纯文本一行 {@code <sender> content}。
+     * 平台→游戏聊天：绑定频道过滤 + 转发规则过滤（未绑定或被拦截 → debug 丢弃）→
+     * 经 {@link MessageFormatter} 按可配置模板渲染后交由平台广播器。
      */
     @Override
     public void onPlatformChat(PlatformChatBody body) {
@@ -169,18 +183,27 @@ public final class BridgeRelay implements BusinessHooks {
             logger.debug(String.format("平台消息被转发规则拦截（channel=%s），丢弃", body.channel()));
             return;
         }
-        platformChatBroadcaster.accept("<" + body.sender() + "> " + body.content());
+        platformChatBroadcaster.accept(messageFormatter.formatPlatformChat(body));
     }
 
     /**
-     * command 请求（管理员判定 + 派发全在本方法）：
-     * 非管理员 → forbidden（warn 日志，不执行）；管理员 → 透传执行（无命令白名单——ADR-027）。
+     * command 请求（白名单结构化路由 + 细粒度权限判定 + 派发）：
+     * 若命中 {@link WhitelistService} 结构化白名单路由则优先交其处理；否则经 {@link AdminTable#canExecute}
+     * 判定（管理员白/黑名单、权限组、普通群友安全命令白名单）；未授权 → forbidden（warn 日志，不执行）。
      */
     @Override
     public CompletableFuture<CommandResultBody> onCommand(CommandBody body) {
-        if (!admins.isAdmin(body.source().channel(), body.source().userId())) {
+        boolean channelBound = bindings.isBound(body.source().channel());
+        WhitelistService currentWhitelist = this.whitelistService;
+        if (currentWhitelist != null) {
+            CompletableFuture<CommandResultBody> handled = currentWhitelist.tryHandle(body, this.admins, channelBound);
+            if (handled != null) {
+                return handled;
+            }
+        }
+        if (!admins.canExecute(body.source().channel(), body.source().userId(), body.command(), channelBound)) {
             logger.warn(String.format(
-                    "非管理员来源执行命令被拒绝：channel=%s userId=%s command=%s",
+                    "未授权来源执行命令被拒绝：channel=%s userId=%s command=%s",
                     body.source().channel(), body.source().userId(), body.command()));
             return CompletableFuture.completedFuture(CommandResultBody.failure("forbidden"));
         }

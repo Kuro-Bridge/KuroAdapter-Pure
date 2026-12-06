@@ -16,6 +16,7 @@ import com.velocitypowered.api.proxy.ProxyServer;
 import java.nio.file.Path;
 import java.util.function.Consumer;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 import org.slf4j.Logger;
 
 /**
@@ -25,6 +26,12 @@ import org.slf4j.Logger;
  * 自动展开）。生命周期与配置引导/reload 协调全部复用 {@code :core} 的 {@link BridgeRuntime}。
  */
 public final class KuroBridgeVelocityPlugin {
+
+    private static final LegacyComponentSerializer LEGACY_SERIALIZER = LegacyComponentSerializer.builder()
+            .character('\u00A7')
+            .hexColors()
+            .useUnusualXRepeatedCharacterHexFormat()
+            .build();
 
     private final ProxyServer proxy;
     private final Logger logger;
@@ -54,7 +61,7 @@ public final class KuroBridgeVelocityPlugin {
         try {
             relay = bridgeRuntime.start(
                     new VelocityBusinessScheduler(this, proxy, logger),
-                    message -> proxy.sendMessage(Component.text(message)),
+                    this::broadcastFormatted,
                     commandDispatcher::execute,
                     () -> VelocityEventListener.captureStatus(proxy));
         } catch (ConfigException invalid) {
@@ -91,5 +98,13 @@ public final class KuroBridgeVelocityPlugin {
         CommandManager commandManager = proxy.getCommandManager();
         CommandMeta meta = commandManager.metaBuilder("kurobridge").plugin(this).build();
         commandManager.register(meta, new VelocityKurobridgeCommand(this));
+    }
+
+    private void broadcastFormatted(String message) {
+        if (message == null || message.indexOf('\u00A7') < 0) {
+            proxy.sendMessage(Component.text(message == null ? "" : message));
+            return;
+        }
+        proxy.sendMessage(LEGACY_SERIALIZER.deserialize(message));
     }
 }

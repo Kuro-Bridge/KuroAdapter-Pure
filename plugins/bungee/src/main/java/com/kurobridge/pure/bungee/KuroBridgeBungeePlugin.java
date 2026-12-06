@@ -34,7 +34,7 @@ public final class KuroBridgeBungeePlugin extends Plugin {
         try {
             relay = bridgeRuntime.start(
                     new BungeeBusinessScheduler(this),
-                    message -> getProxy().broadcast(new TextComponent(message)),
+                    this::broadcastFormatted,
                     command -> CompletableFuture.completedFuture(commandDispatcher.execute(command)),
                     () -> BungeeEventListener.captureStatus(this));
         } catch (ConfigException invalid) {
@@ -62,5 +62,10 @@ public final class KuroBridgeBungeePlugin extends Plugin {
             return;
         }
         current.reload(feedback);
+    }
+
+    @SuppressWarnings("deprecation") // TextComponent.fromLegacyText：跨 BungeeCord/Waterfall 版本解析 § 颜色码与十六进制色
+    private void broadcastFormatted(String message) {
+        getProxy().broadcast(TextComponent.fromLegacyText(message == null ? "" : message));
     }
 }
