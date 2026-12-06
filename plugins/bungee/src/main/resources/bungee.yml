@@ -1,0 +1,5 @@
+name: KuroBridgePure
+main: com.kurobridge.pure.bungee.KuroBridgeBungeePlugin
+version: '${version}'
+author: KuroBridge
+description: KuroBridgePure WebSocket bridge for BungeeCord / Waterfall

@@ -6,6 +6,8 @@ version: '${version}'
 main: com.kurobridge.pure.KuroBridgePurePlugin
 # api-version 下限标记：1.13+ 服务器读取；1.12.2 忽略未知键（该键 1.13 才引入）
 api-version: '1.13'
+# 声明兼容 Folia 区域调度（传统 Paper / Spigot / CraftBukkit 忽略未知键）
+folia-supported: true
 # 加载时机：服务端启动时（拉起 WS 服务端并注册监听器）
 load: STARTUP
 

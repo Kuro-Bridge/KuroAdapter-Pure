@@ -1,0 +1,94 @@
+// :plugins:velocity 插件主类：生命周期装配（复用 :core BridgeRuntime → 监听器/命令注册）
+package com.kurobridge.pure.velocity;
+
+import com.google.inject.Inject;
+import com.kurobridge.pure.core.business.BridgeRelay;
+import com.kurobridge.pure.core.business.BridgeRuntime;
+import com.kurobridge.pure.core.business.ConfigException;
+import com.velocitypowered.api.command.CommandManager;
+import com.velocitypowered.api.command.CommandMeta;
+import com.velocitypowered.api.event.Subscribe;
+import com.velocitypowered.api.event.proxy.ProxyInitializeEvent;
+import com.velocitypowered.api.event.proxy.ProxyShutdownEvent;
+import com.velocitypowered.api.plugin.PluginContainer;
+import com.velocitypowered.api.plugin.annotation.DataDirectory;
+import com.velocitypowered.api.proxy.ProxyServer;
+import java.nio.file.Path;
+import java.util.function.Consumer;
+import net.kyori.adventure.text.Component;
+import org.slf4j.Logger;
+
+/**
+ * KuroBridgePure Velocity 3.x 插件入口（零协议逻辑，不引用任何 Bukkit/Bungee 类）。
+ *
+ * <p>清单由显式 {@code velocity-plugin.json} 声明（版本号通过 Gradle {@code processResources}
+ * 自动展开）。生命周期与配置引导/reload 协调全部复用 {@code :core} 的 {@link BridgeRuntime}。
+ */
+public final class KuroBridgeVelocityPlugin {
+
+    private final ProxyServer proxy;
+    private final Logger logger;
+    private final Path dataDirectory;
+    private final String pluginVersion;
+
+    private BridgeRuntime runtime;
+
+    @Inject
+    public KuroBridgeVelocityPlugin(
+            ProxyServer proxy, Logger logger, @DataDirectory Path dataDirectory, PluginContainer container) {
+        this.proxy = proxy;
+        this.logger = logger;
+        this.dataDirectory = dataDirectory;
+        this.pluginVersion = container.getDescription().getVersion().orElse("unknown");
+    }
+
+    @Subscribe
+    public void onProxyInitialization(ProxyInitializeEvent event) {
+        registerKurobridgeCommand();
+
+        VelocityKbLogger kbLogger = new VelocityKbLogger(logger);
+        VelocityCommandDispatcher commandDispatcher = new VelocityCommandDispatcher(proxy, logger);
+        BridgeRuntime bridgeRuntime = new BridgeRuntime(dataDirectory, pluginVersion, kbLogger);
+
+        BridgeRelay relay;
+        try {
+            relay = bridgeRuntime.start(
+                    new VelocityBusinessScheduler(this, proxy, logger),
+                    message -> proxy.sendMessage(Component.text(message)),
+                    commandDispatcher::execute);
+        } catch (ConfigException invalid) {
+            logger.error(invalid.getMessage(), invalid);
+            return;
+        } catch (RuntimeException startupFailed) {
+            logger.error("KuroBridgePure 启动失败：{}", startupFailed.getMessage(), startupFailed);
+            return;
+        }
+
+        this.runtime = bridgeRuntime;
+        proxy.getEventManager().register(this, new VelocityEventListener(proxy, relay));
+    }
+
+    @Subscribe
+    public void onProxyShutdown(ProxyShutdownEvent event) {
+        if (runtime != null) {
+            runtime.shutdown();
+            runtime = null;
+        }
+    }
+
+    /** /kurobridge reload：委托给 {@link BridgeRuntime#reload}。 */
+    void performReload(Consumer<String> feedback) {
+        BridgeRuntime current = runtime;
+        if (current == null) {
+            feedback.accept("KuroBridgePure 未启用（配置非法或启动失败），无法重载");
+            return;
+        }
+        current.reload(feedback);
+    }
+
+    private void registerKurobridgeCommand() {
+        CommandManager commandManager = proxy.getCommandManager();
+        CommandMeta meta = commandManager.metaBuilder("kurobridge").plugin(this).build();
+        commandManager.register(meta, new VelocityKurobridgeCommand(this));
+    }
+}

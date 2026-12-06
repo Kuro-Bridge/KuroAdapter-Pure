@@ -19,9 +19,9 @@ run = "mise exec java@25 -- ./gradlew spotlessApply"
 run_windows = "mise exec java@25 -- .\\gradlew.bat spotlessApply"
 
 [tasks.jar]
-description = "插件端超级 Universal fat JAR：clean + :plugins:universal:shadowJar"
-run = "mise exec java@25 -- ./gradlew clean :plugins:universal:shadowJar"
-run_windows = "mise exec java@25 -- .\\gradlew.bat clean :plugins:universal:shadowJar"
+description = "插件端超级 Universal fat JAR：clean + :plugins:shadowJar"
+run = "mise exec java@25 -- ./gradlew clean :plugins:shadowJar"
+run_windows = "mise exec java@25 -- .\\gradlew.bat clean :plugins:shadowJar"
 
 [tasks."mods:build"]
 description = "模组端家族独立构建（Composite Build：mods/）"

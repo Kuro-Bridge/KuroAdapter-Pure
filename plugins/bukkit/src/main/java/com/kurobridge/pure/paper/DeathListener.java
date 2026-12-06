@@ -1,6 +1,7 @@
 // 玩家死亡事件桥接：deathMessage 为 null（/kill 等场景）时空串兜底（协议允许 message 空串）
 package com.kurobridge.pure.paper;
 
+import com.kurobridge.pure.core.business.BridgeRelay;
 import java.util.regex.Pattern;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
@@ -19,9 +20,9 @@ public final class DeathListener implements Listener {
     /** legacy 颜色码 §X / §xX（大小写通吃），死亡消息取 String 路径时可能出现 */
     private static final Pattern LEGACY_COLOR = Pattern.compile("(?i)\u00a7[0-9A-FK-ORX]");
 
-    private final PaperRelay relay;
+    private final BridgeRelay relay;
 
-    public DeathListener(PaperRelay relay) {
+    public DeathListener(BridgeRelay relay) {
         this.relay = relay;
     }
 

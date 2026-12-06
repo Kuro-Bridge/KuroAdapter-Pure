@@ -1,8 +1,6 @@
-// :paper 业务装配：游戏事件按绑定频道 fan-out 出帧 + BusinessHooks 入站 + status 快照单一来源
-package com.kurobridge.pure.paper;
+// 通用业务 Relay：游戏事件按绑定频道 fan-out 出帧 + BusinessHooks 入站 + status 快照单一来源
+package com.kurobridge.pure.core.business;
 
-import com.kurobridge.pure.core.business.BindingStore;
-import com.kurobridge.pure.core.business.ForwardRules;
 import com.kurobridge.pure.core.protocol.Frame;
 import com.kurobridge.pure.core.protocol.Frames;
 import com.kurobridge.pure.core.protocol.message.BindingsUpdatedBody;
@@ -17,41 +15,49 @@ import com.kurobridge.pure.core.protocol.message.StatusBody;
 import com.kurobridge.pure.core.server.BusinessHooks;
 import com.kurobridge.pure.core.server.KbLogger;
 import com.kurobridge.pure.core.server.PureWsServer;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Consumer;
 import java.util.function.Function;
 
 /**
- * 纯 Java 线的 Relay（对齐主仓 bridge/core/src/relay.ts 的装配语义）：
+ * 平台无关的业务 Relay（对齐主仓 bridge/core/src/relay.ts 的装配语义；Bukkit / Bungee / Velocity 共用）：
  *
- * - 游戏→平台：监听器上报原始事件，按绑定表逐频道出帧广播给全部已握手对端
- *   （主仓 fanoutGameEvent + sendToEstablished 的合体；无绑定/无对端不出帧）；
- * - status：更新快照与推送同一入口 {@link #pushStatus}（镜像主仓 server.sendStatus，
- *   query kind=status 读同一快照，不做成两份状态）；
- * - 平台→游戏 / command：实现 {@link BusinessHooks}（协议层经 BusinessScheduler 派发进来，
- *   回调已在 Bukkit 主线程——onPlatformChat 全服广播，onCommand 阶段 3 填充）。
+ * <ul>
+ *   <li>游戏→平台：各平台监听器上报原始事件，按绑定表逐频道出帧广播给全部已握手对端
+ *       （无绑定/无对端不出帧）；</li>
+ *   <li>status：更新快照与推送同一入口 {@link #pushStatus}（query kind=status 读同一快照，
+ *       不做成两份状态）；</li>
+ *   <li>平台→游戏 / command：实现 {@link BusinessHooks}（协议层经 BusinessScheduler 派发进来——
+ *       onPlatformChat 格式化 {@code <sender> content} 交由平台广播回调；onCommand 经
+ *       {@link AdminTable} 鉴权后交由平台命令执行器）。</li>
+ * </ul>
  */
-public final class PaperRelay implements BusinessHooks {
+public final class BridgeRelay implements BusinessHooks {
 
     private final BindingStore bindings;
     private final ForwardRules rules;
-    private volatile AdminTable admins; // reload 重建后原子换入（volatile 写，下一次 command 判定即用新表）
-    private final PaperCommandDispatcher commandDispatcher;
+    private volatile AdminTable admins;
+    private final Consumer<String> platformChatBroadcaster;
+    private final Function<String, CompletableFuture<CommandResultBody>> commandExecutor;
     private final KbLogger logger;
     private volatile PureWsServer server;
     private volatile StatusBody latestStatus;
 
-    public PaperRelay(
+    public BridgeRelay(
             BindingStore bindings,
             ForwardRules rules,
             AdminTable admins,
-            PaperCommandDispatcher commandDispatcher,
+            Consumer<String> platformChatBroadcaster,
+            Function<String, CompletableFuture<CommandResultBody>> commandExecutor,
             KbLogger logger) {
-        this.bindings = bindings;
-        this.rules = rules;
-        this.admins = admins;
-        this.commandDispatcher = commandDispatcher;
-        this.logger = logger;
+        this.bindings = Objects.requireNonNull(bindings, "bindings");
+        this.rules = Objects.requireNonNull(rules, "rules");
+        this.admins = Objects.requireNonNull(admins, "admins");
+        this.platformChatBroadcaster = Objects.requireNonNull(platformChatBroadcaster, "platformChatBroadcaster");
+        this.commandExecutor = Objects.requireNonNull(commandExecutor, "commandExecutor");
+        this.logger = Objects.requireNonNull(logger, "logger");
     }
 
     /** PureWsServer 注入位（startAndWait 之后、监听器注册之前调用——无并发窗口）。 */
@@ -61,32 +67,32 @@ public final class PaperRelay implements BusinessHooks {
 
     /** 管理员表原子换入（reload 用；volatile 交换，语义 = 下一次 command 判定即用新表）。 */
     public void replaceAdmins(AdminTable next) {
-        this.admins = next;
+        this.admins = Objects.requireNonNull(next, "next");
     }
 
-    // ---- 游戏→平台事件 fan-out（监听器调用；Bukkit 主线程或异步聊天线程）----
+    // ---- 游戏→平台事件 fan-out ----
 
-    /** 聊天（AsyncChatEvent 异步线程调用；每绑定频道一帧 chat）。 */
+    /** 聊天（每绑定频道一帧 chat）。 */
     public void gameChat(String playerName, String content) {
         fanout(channel -> Frames.gameChat(new GameChatBody(channel, playerName, content)));
     }
 
-    /** 进服（主线程；每绑定频道一帧 join）。 */
+    /** 进服（每绑定频道一帧 join）。 */
     public void playerJoin(String playerName) {
         fanout(channel -> Frames.join(new JoinBody(channel, playerName)));
     }
 
-    /** 退服（主线程；每绑定频道一帧 leave）。 */
+    /** 退服（每绑定频道一帧 leave）。 */
     public void playerLeave(String playerName) {
         fanout(channel -> Frames.leave(new LeaveBody(channel, playerName)));
     }
 
-    /** 死亡（主线程；deathMessage 为 null 时上层已兜空串；每绑定频道一帧 death）。 */
+    /** 死亡（每绑定频道一帧 death；代理端无死亡事件，不调用此方法）。 */
     public void playerDeath(String player, String message) {
         fanout(channel -> Frames.death(new DeathBody(channel, player, message)));
     }
 
-    /** status 单一入口：先落快照再广播（缓存与推送同源，镜像主仓 server.sendStatus）。 */
+    /** status 单一入口：先落快照再广播（缓存与推送同源）。 */
     public void pushStatus(StatusBody snapshot) {
         latestStatus = snapshot;
         PureWsServer current = server;
@@ -103,12 +109,10 @@ public final class PaperRelay implements BusinessHooks {
         }
     }
 
-    // ---- BusinessHooks：WS 入站 → 游戏（经 BusinessScheduler 派发，回调已在 Bukkit 主线程）----
+    // ---- BusinessHooks：WS 入站 → 游戏 ----
 
     /**
-     * 平台→游戏聊天：绑定频道过滤（未绑定 → debug 丢弃，镜像主仓 platformChatTarget 语义）
-     * → 全服广播。渲染格式 = `<sender> content` 一行（镜像主仓 relay.forwardToGame 的组包
-     * + NodeRequestHandler.onBroadcast 的 runTask→Bukkit.broadcast；本线回调已在主线程）。
+     * 平台→游戏聊天：绑定频道过滤（未绑定 → debug 丢弃）→ 全服广播纯文本一行 {@code <sender> content}。
      */
     @Override
     public void onPlatformChat(PlatformChatBody body) {
@@ -116,15 +120,12 @@ public final class PaperRelay implements BusinessHooks {
             logger.debug(String.format("平台消息来自未绑定频道 %s，丢弃", body.channel()));
             return;
         }
-        // 广播经 Broadcasts 跨版本分发（Component 调用点隔离，1.12.2 无 Adventure 走 String 路径）
-        Broadcasts.broadcast("<" + body.sender() + "> " + body.content());
+        platformChatBroadcaster.accept("<" + body.sender() + "> " + body.content());
     }
 
     /**
-     * command 请求（管理员判定 + 执行全在本方法，对齐主仓 relay.handleCommandRequest 语义）：
-     * 非管理员 → forbidden（warn 日志，不执行）；管理员 → 透传执行（无命令白名单——管理员即可
-     * 执行任意命令，ADR-027）。回调已在 Bukkit 主线程（BukkitBusinessScheduler 派发），同步执行
-     * 完命令组结果、以已完成 future 返回——whenComplete 的回帧也发生在主线程（线程安全出帧）。
+     * command 请求（管理员判定 + 派发全在本方法）：
+     * 非管理员 → forbidden（warn 日志，不执行）；管理员 → 透传执行（无命令白名单——ADR-027）。
      */
     @Override
     public CompletableFuture<CommandResultBody> onCommand(CommandBody body) {
@@ -134,7 +135,7 @@ public final class PaperRelay implements BusinessHooks {
                     body.source().channel(), body.source().userId(), body.command()));
             return CompletableFuture.completedFuture(CommandResultBody.failure("forbidden"));
         }
-        return CompletableFuture.completedFuture(commandDispatcher.execute(body.command()));
+        return commandExecutor.apply(body.command());
     }
 
     @Override
@@ -142,11 +143,11 @@ public final class PaperRelay implements BusinessHooks {
         return Optional.ofNullable(latestStatus);
     }
 
-    /** 逐绑定频道出帧（ForwardRules 二次策略位当前恒放行 = 主仓 forwarding.ts 现行语义）。 */
+    /** 逐绑定频道出帧（ForwardRules 二次策略位当前恒放行）。 */
     private void fanout(Function<String, Frame> frameFor) {
         PureWsServer current = server;
         if (current == null) {
-            return; // 监听器注册晚于 attach，理论不可达；防御性静默
+            return;
         }
         for (String channel : bindings.boundChannels()) {
             if (rules.shouldForwardToPlatform(channel)) {

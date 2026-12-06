@@ -1,8 +1,9 @@
-// :plugins:universal —— 插件端超级 Universal 聚合模块
+// :plugins —— 插件端家族聚合打包模块
 // 将 :core 与全部插件端适配模块（bukkit / bungee / velocity）打成单一可分发 fat JAR，
 // 并对第三方运行时依赖做 relocation，避免与服务端或其他插件发生类路径冲突。
 
 plugins {
+    java
     id("com.gradleup.shadow")
 }
 

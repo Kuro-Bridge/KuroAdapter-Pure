@@ -1,5 +1,6 @@
 package com.kurobridge.pure.paper;
 
+import com.kurobridge.pure.core.business.BridgeRelay;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 
@@ -18,9 +19,9 @@ import org.bukkit.event.Listener;
 @SuppressWarnings("deprecation") // AsyncPlayerChatEvent：1.19 起被 AsyncChatEvent 取代，旧服仍需
 public final class LegacyChatListener implements Listener {
 
-    private final PaperRelay relay;
+    private final BridgeRelay relay;
 
-    public LegacyChatListener(PaperRelay relay) {
+    public LegacyChatListener(BridgeRelay relay) {
         this.relay = relay;
     }
 

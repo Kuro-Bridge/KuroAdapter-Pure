@@ -13,8 +13,11 @@ allprojects {
     version = "1.0.0"
 
     repositories {
-        // Paper API（compileOnly）等
+        // Paper / Velocity API（compileOnly）
         maven("https://repo.papermc.io/repository/maven-public/")
+        // Spigot / BungeeCord API（compileOnly）
+        maven("https://hub.spigotmc.org/nexus/content/repositories/snapshots/")
+        maven("https://oss.sonatype.org/content/repositories/snapshots/")
         mavenCentral()
     }
 }

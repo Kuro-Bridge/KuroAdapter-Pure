@@ -1,15 +1,19 @@
 # 依赖版本单一权威(基线 §2.2/§5:引入 catalog 仅去重,版本值一律不变)
 # 消 Java-WebSocket 在 :core implementation 与 :paper compileOnly 的双处手写 pin
 [versions]
+bungeecordApi = "1.20-R0.2"
 jacksonDatabind = "2.22.2"
 javaWebsocket = "1.6.0"
 junitBom = "5.11.0"
 log4jCore = "2.25.1"
 paperApi = "1.21.4-R0.1-SNAPSHOT"
+velocityApi = "3.4.0-SNAPSHOT"
 
 [libraries]
+bungeecord-api = { module = "net.md-5:bungeecord-api", version.ref = "bungeecordApi" }
 jackson-databind = { module = "com.fasterxml.jackson.core:jackson-databind", version.ref = "jacksonDatabind" }
 java-websocket = { module = "org.java-websocket:Java-WebSocket", version.ref = "javaWebsocket" }
 junit-bom = { module = "org.junit:junit-bom", version.ref = "junitBom" }
 log4j-core = { module = "org.apache.logging.log4j:log4j-core", version.ref = "log4jCore" }
 paper-api = { module = "io.papermc.paper:paper-api", version.ref = "paperApi" }
+velocity-api = { module = "com.velocitypowered:velocity-api", version.ref = "velocityApi" }

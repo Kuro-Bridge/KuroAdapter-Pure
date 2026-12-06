@@ -9,12 +9,12 @@ import org.bukkit.Bukkit;
  * <p>Component 调用点隔离在 {@link ComponentPath}——无 Adventure 的服务器永不加载该类，
  * 广播主路径（本类）零 Adventure 引用。
  */
-final class Broadcasts {
+public final class Broadcasts {
 
     private Broadcasts() {}
 
     @SuppressWarnings("deprecation") // broadcastMessage：1.12.2（无 Adventure）回退路径，26.3 仍存留
-    static void broadcast(String message) {
+    public static void broadcast(String message) {
         if (Compat.adventurePresent()) {
             ComponentPath.broadcast(message);
             return;

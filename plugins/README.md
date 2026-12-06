@@ -6,7 +6,7 @@
 
 | 模块 | 目标服务端 | 字节码基线 | 状态 |
 | :--- | :--- | :---: | :--- |
-| `:plugins:bukkit` | Paper / Purpur / Leaves / Spigot / CraftBukkit / Folia（1.12.2 ~ 26.x） | Java 8 | Paper 已实现；Spigot TPS 回退与 Folia 调度待补 |
-| `:plugins:bungee` | BungeeCord / Waterfall | Java 8 | 骨架预留 |
-| `:plugins:velocity` | Velocity 3.x | Java 17 | 骨架预留 |
-| `:plugins:universal` | 上述全部插件端合包产物（`kuroadapter-pure-plugins-<version>.jar`） | 聚合 | 已接线（含依赖重定位） |
+| `:plugins:bukkit` | Paper / Purpur / Leaves / Spigot / CraftBukkit / Folia（1.12.2 ~ 26.x） | Java 8 | 已实现（含原生 TPS 探测 + 20-tick 采样回退、Folia `GlobalRegionScheduler` 适配） |
+| `:plugins:bungee` | BungeeCord / Waterfall | Java 8 | 已实现（聊天/进退服/状态快照/代理广播/控制台命令回执 + `/kurobridge reload`） |
+| `:plugins:velocity` | Velocity 3.x | Java 17 | 已实现（聊天/进退服/状态快照/Adventure 广播/控制台异步命令回执 + `/kurobridge reload`） |
+| `:plugins:universal` | 上述全部插件端合包产物（`kuroadapter-pure-plugins-<version>.jar`） | 聚合 | 已就绪（含 `plugin.yml` / `bungee.yml` / `velocity-plugin.json` 及依赖重定位） |

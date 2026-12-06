@@ -1,6 +1,7 @@
 // 游戏聊天事件桥接：AsyncChatEvent（异步线程）→ kurobridge.relay 权限静音出口 → 逐频道出帧
 package com.kurobridge.pure.paper;
 
+import com.kurobridge.pure.core.business.BridgeRelay;
 import io.papermc.paper.event.player.AsyncChatEvent;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
@@ -14,9 +15,9 @@ import org.bukkit.event.Listener;
  */
 public final class ChatListener implements Listener {
 
-    private final PaperRelay relay;
+    private final BridgeRelay relay;
 
-    public ChatListener(PaperRelay relay) {
+    public ChatListener(BridgeRelay relay) {
         this.relay = relay;
     }
 

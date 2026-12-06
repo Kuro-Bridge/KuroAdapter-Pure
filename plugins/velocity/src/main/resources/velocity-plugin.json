@@ -1,0 +1,11 @@
+{
+  "id": "kurobridgepure",
+  "name": "KuroBridgePure",
+  "version": "${version}",
+  "description": "KuroBridgePure WebSocket bridge for Velocity 3.x",
+  "authors": [
+    "KuroBridge"
+  ],
+  "dependencies": [],
+  "main": "com.kurobridge.pure.velocity.KuroBridgeVelocityPlugin"
+}
