@@ -10,6 +10,7 @@
     "files.exclude": {
         "**/.gradle": true,
         "**/build": true,
+        "gradle/wrapper": true
     },
     "explorer.fileNesting.enabled": true,
     "explorer.fileNesting.expand": false,
