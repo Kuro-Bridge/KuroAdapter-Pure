@@ -16,6 +16,5 @@
     "explorer.fileNesting.expand": false,
     "explorer.fileNesting.patterns": {
         "build.gradle.kts": "settings.gradle.kts, gradle.properties, gradlew, gradlew.bat",
-        "README.md": "CHANGELOG.md",
     }
 }
