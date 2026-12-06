@@ -1,0 +1,24 @@
+modLoader = "javafml"
+loaderVersion = "[1,)"
+license = "MIT"
+
+[[mods]]
+modId = "kurobridge_pure"
+version = "${version}"
+displayName = "KuroAdapter-Pure"
+authors = "KuroBridge"
+description = '''Pure Java KuroBridge WebSocket bridge for Minecraft (NeoForge 26.1+ Universal).'''
+
+[[dependencies.kurobridge_pure]]
+modId = "neoforge"
+type = "required"
+versionRange = "[26.1,)"
+ordering = "NONE"
+side = "BOTH"
+
+[[dependencies.kurobridge_pure]]
+modId = "minecraft"
+type = "required"
+versionRange = "[26.1,)"
+ordering = "NONE"
+side = "BOTH"

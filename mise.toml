@@ -28,6 +28,11 @@ description = "模组端家族独立构建（Composite Build：mods/）"
 run = "mise exec java@25 -- ./gradlew -p mods build"
 run_windows = "mise exec java@25 -- .\\gradlew.bat -p mods build"
 
+[tasks."mods:format"]
+description = "模组端家族格式化修复（spotlessApply）"
+run = "mise exec java@25 -- ./gradlew -p mods spotlessApply"
+run_windows = "mise exec java@25 -- .\\gradlew.bat -p mods spotlessApply"
+
 [tasks.fixtures]
 description = "金样本机械刷新（需网络；显式任务不挂 build 图，后续手工步骤见任务输出）"
 run = "mise exec java@25 -- ./gradlew :core:refreshFixtures"

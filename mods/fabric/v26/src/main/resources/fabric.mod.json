@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "kurobridge-pure",
+  "version": "${version}",
+  "name": "KuroAdapter-Pure",
+  "description": "Pure Java KuroBridge WebSocket bridge for Minecraft (Fabric 26.1+ Unobfuscated Universal).",
+  "authors": ["KuroBridge"],
+  "license": "MIT",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "com.kurobridge.pure.mod.fabric.KuroBridgeFabricMod"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.18.0",
+    "fabric-api": "*",
+    "minecraft": ">=26.1",
+    "java": ">=25"
+  }
+}
