@@ -46,7 +46,7 @@ public final class ConfigBootstrap {
     private static final String[] TEMPLATE_LINES = {
         "// KuroAdapter-Pure 配置文件（JSONC：支持行注释、块注释与行尾逗号；VS Code 原生识别 .jsonc）",
         "// 字段权威参考：docs/modules/core-config.md（与代码不一致时以代码为准）",
-        "// 可热更字段只有 channels 与 admins（/kurobridge reload），其余字段改后需重启。",
+        "// 可热更字段：channels、admins、forward 与 status（/kurobridge reload），其余字段改后需重启。",
         "{",
         "    // 绑定频道列表（必填，可为空数组）：群聊消息只有命中表内频道才进游戏，",
         "    // 游戏事件按此表逐频道 fan-out。重复项只保留首个。",
@@ -72,6 +72,32 @@ public final class ConfigBootstrap {
         "    \"ws\": {",
         "        \"host\": \"${wsHost}\",",
         "        \"port\": ${wsPort}",
+        "    },",
+        "",
+        "    // 转发策略与内容过滤（运行期可热载）：支持双向独立开关、按事件类型过滤、关键词黑名单与正则过滤。",
+        "    \"forward\": {",
+        "        \"gameToPlatform\": true,",
+        "        \"platformToGame\": true,",
+        "        \"events\": {",
+        "            \"chat\": true,",
+        "            \"join\": true,",
+        "            \"leave\": true,",
+        "            \"death\": true,",
+        "            \"status\": true,",
+        "            \"server_start\": true,",
+        "            \"server_stop\": true",
+        "        },",
+        "        \"filter\": {",
+        "            \"keywords\": [],",
+        "            \"regexes\": []",
+        "        }",
+        "    },",
+        "",
+        "    // 状态上报配置（运行期可热载）：intervalSeconds 为周期上报间隔（秒，0 = 关闭）；",
+        "    // liveQuery 为 true 时 query status/players 优先实时采集最新状态。",
+        "    \"status\": {",
+        "        \"intervalSeconds\": ${statusIntervalSeconds},",
+        "        \"liveQuery\": true",
         "    }",
         "}",
         "",
@@ -139,7 +165,9 @@ public final class ConfigBootstrap {
                 .replace("${token}", randomToken())
                 .replace("${serverId}", PureConfig.DEFAULT_SERVER_ID)
                 .replace("${wsHost}", DEFAULT_WS_HOST)
-                .replace("${wsPort}", Integer.toString(DEFAULT_WS_PORT));
+                .replace("${wsPort}", Integer.toString(DEFAULT_WS_PORT))
+                .replace(
+                        "${statusIntervalSeconds}", Integer.toString(PureConfig.StatusConfig.DEFAULT_INTERVAL_SECONDS));
     }
 
     /**

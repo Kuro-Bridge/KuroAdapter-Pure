@@ -5,9 +5,10 @@ import com.kurobridge.pure.core.business.BridgeRelay;
 import com.kurobridge.pure.core.business.BridgeRuntime;
 import com.kurobridge.pure.core.protocol.message.StatusBody;
 import com.kurobridge.pure.core.server.StatusCounts;
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
-import java.util.stream.Collectors;
 import net.md_5.bungee.api.connection.ProxiedPlayer;
 import net.md_5.bungee.api.event.ChatEvent;
 import net.md_5.bungee.api.event.PlayerDisconnectEvent;
@@ -63,14 +64,36 @@ final class BungeeEventListener implements Listener {
         relay.pushStatus(statusSnapshotAfterDisconnect(event.getPlayer().getUniqueId()));
     }
 
+    static StatusBody captureStatus(Plugin plugin) {
+        Collection<ProxiedPlayer> online = plugin.getProxy().getPlayers();
+        List<String> playerNames = new ArrayList<>(online.size());
+        for (ProxiedPlayer player : online) {
+            String name = player.getName();
+            if (name != null && !name.isEmpty()) {
+                playerNames.add(name);
+            }
+        }
+        return new StatusBody(0.0, playerNames.size(), BridgeRuntime.uptimeSeconds(), playerNames);
+    }
+
     private StatusBody statusSnapshot() {
-        return new StatusBody(0.0, plugin.getProxy().getOnlineCount(), BridgeRuntime.uptimeSeconds());
+        return captureStatus(plugin);
     }
 
     private StatusBody statusSnapshotAfterDisconnect(UUID leavingId) {
-        List<UUID> onlineIds = plugin.getProxy().getPlayers().stream()
-                .map(ProxiedPlayer::getUniqueId)
-                .collect(Collectors.toList());
-        return new StatusBody(0.0, StatusCounts.countExcluding(onlineIds, leavingId), BridgeRuntime.uptimeSeconds());
+        Collection<ProxiedPlayer> online = plugin.getProxy().getPlayers();
+        List<UUID> onlineIds = new ArrayList<>(online.size());
+        List<String> playerNames = new ArrayList<>(online.size());
+        for (ProxiedPlayer player : online) {
+            onlineIds.add(player.getUniqueId());
+            if (!leavingId.equals(player.getUniqueId())) {
+                String name = player.getName();
+                if (name != null && !name.isEmpty()) {
+                    playerNames.add(name);
+                }
+            }
+        }
+        return new StatusBody(
+                0.0, StatusCounts.countExcluding(onlineIds, leavingId), BridgeRuntime.uptimeSeconds(), playerNames);
     }
 }

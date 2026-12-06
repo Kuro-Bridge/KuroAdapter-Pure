@@ -10,6 +10,7 @@ import com.kurobridge.pure.core.protocol.message.HelloAckBody;
 import com.kurobridge.pure.core.protocol.message.JoinBody;
 import com.kurobridge.pure.core.protocol.message.LeaveBody;
 import com.kurobridge.pure.core.protocol.message.QueryResultBody;
+import com.kurobridge.pure.core.protocol.message.ServerLifecycleBody;
 import com.kurobridge.pure.core.protocol.message.StatusBody;
 import java.util.Arrays;
 import java.util.Collections;
@@ -22,7 +23,7 @@ import java.util.Set;
  */
 public final class OutboundFrames {
 
-    /** 出帧已知 type 清单（hello_ack/pong/chat/join/leave/death/status/bindings_updated/command_result/query_result）。 */
+    /** 出帧已知 type 清单（含 server_start / server_stop）。 */
     public static final Set<String> KNOWN_TYPES = Collections.unmodifiableSet(new LinkedHashSet<>(Arrays.asList(
             "hello_ack",
             "pong",
@@ -31,6 +32,8 @@ public final class OutboundFrames {
             "leave",
             "death",
             "status",
+            "server_start",
+            "server_stop",
             "bindings_updated",
             "command_result",
             "query_result")));
@@ -60,6 +63,12 @@ public final class OutboundFrames {
                 break;
             case "status":
                 status(frame);
+                break;
+            case "server_start":
+                serverStart(frame);
+                break;
+            case "server_stop":
+                serverStop(frame);
                 break;
             case "bindings_updated":
                 bindingsUpdated(frame);
@@ -141,7 +150,26 @@ public final class OutboundFrames {
         return new StatusBody(
                 JsonValidations.requireNonNegativeDouble(body, "tps"),
                 JsonValidations.requireNonNegativeLong(body, "onlinePlayers"),
-                JsonValidations.requireNonNegativeLong(body, "uptimeSeconds"));
+                JsonValidations.requireNonNegativeLong(body, "uptimeSeconds"),
+                JsonValidations.optionalNonEmptyStringArray(body, "players"));
+    }
+
+    public static ServerLifecycleBody serverStart(Frame frame) {
+        requireType(frame, "server_start");
+        frame.requireEventHeader();
+        JsonNode body = JsonValidations.requireObject(frame.body());
+        return new ServerLifecycleBody(
+                JsonValidations.optionalNonEmptyString(body, "serverId"),
+                JsonValidations.optionalNonNegativeLong(body, "timestamp"));
+    }
+
+    public static ServerLifecycleBody serverStop(Frame frame) {
+        requireType(frame, "server_stop");
+        frame.requireEventHeader();
+        JsonNode body = JsonValidations.requireObject(frame.body());
+        return new ServerLifecycleBody(
+                JsonValidations.optionalNonEmptyString(body, "serverId"),
+                JsonValidations.optionalNonNegativeLong(body, "timestamp"));
     }
 
     public static BindingsUpdatedBody bindingsUpdated(Frame frame) {

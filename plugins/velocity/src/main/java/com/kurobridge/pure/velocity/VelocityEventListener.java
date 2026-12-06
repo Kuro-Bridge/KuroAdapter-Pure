@@ -11,6 +11,8 @@ import com.velocitypowered.api.event.connection.PostLoginEvent;
 import com.velocitypowered.api.event.player.PlayerChatEvent;
 import com.velocitypowered.api.proxy.Player;
 import com.velocitypowered.api.proxy.ProxyServer;
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
 
@@ -51,13 +53,36 @@ final class VelocityEventListener {
         relay.pushStatus(statusSnapshotAfterDisconnect(event.getPlayer().getUniqueId()));
     }
 
+    static StatusBody captureStatus(ProxyServer proxy) {
+        Collection<Player> online = proxy.getAllPlayers();
+        List<String> playerNames = new ArrayList<>(online.size());
+        for (Player player : online) {
+            String name = player.getUsername();
+            if (name != null && !name.isEmpty()) {
+                playerNames.add(name);
+            }
+        }
+        return new StatusBody(0.0, playerNames.size(), BridgeRuntime.uptimeSeconds(), playerNames);
+    }
+
     private StatusBody statusSnapshot() {
-        return new StatusBody(0.0, proxy.getPlayerCount(), BridgeRuntime.uptimeSeconds());
+        return captureStatus(proxy);
     }
 
     private StatusBody statusSnapshotAfterDisconnect(UUID leavingId) {
-        List<UUID> onlineIds =
-                proxy.getAllPlayers().stream().map(Player::getUniqueId).toList();
-        return new StatusBody(0.0, StatusCounts.countExcluding(onlineIds, leavingId), BridgeRuntime.uptimeSeconds());
+        Collection<Player> online = proxy.getAllPlayers();
+        List<UUID> onlineIds = new ArrayList<>(online.size());
+        List<String> playerNames = new ArrayList<>(online.size());
+        for (Player player : online) {
+            onlineIds.add(player.getUniqueId());
+            if (!leavingId.equals(player.getUniqueId())) {
+                String name = player.getUsername();
+                if (name != null && !name.isEmpty()) {
+                    playerNames.add(name);
+                }
+            }
+        }
+        return new StatusBody(
+                0.0, StatusCounts.countExcluding(onlineIds, leavingId), BridgeRuntime.uptimeSeconds(), playerNames);
     }
 }

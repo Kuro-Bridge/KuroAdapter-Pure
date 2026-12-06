@@ -41,13 +41,15 @@ public final class KuroBridgePurePlugin extends JavaPlugin {
         PluginKbLogger logger = new PluginKbLogger(getLogger());
         PaperCommandDispatcher commandDispatcher = new PaperCommandDispatcher(this);
         BridgeRuntime bridgeRuntime = new BridgeRuntime(getDataFolder().toPath(), pluginVersion(), logger);
+        TpsSampler fallbackTpsSampler = initFallbackTpsSamplerIfNeeded();
 
         BridgeRelay relay;
         try {
             relay = bridgeRuntime.start(
                     new BukkitBusinessScheduler(this),
                     Broadcasts::broadcast,
-                    command -> CompletableFuture.completedFuture(commandDispatcher.execute(command)));
+                    command -> CompletableFuture.completedFuture(commandDispatcher.execute(command)),
+                    () -> ConnectionListener.captureStatus(fallbackTpsSampler));
         } catch (ConfigException invalid) {
             // D8 fail-fast：非法配置/生成失败/空 token 不静默降级——SEVERE 后中止启用
             getLogger().log(Level.SEVERE, invalid.getMessage(), invalid);
@@ -56,8 +58,6 @@ public final class KuroBridgePurePlugin extends JavaPlugin {
 
         this.runtime = bridgeRuntime;
         this.whitelistGateway = new PaperWhitelistGateway(commandDispatcher);
-
-        TpsSampler fallbackTpsSampler = initFallbackTpsSamplerIfNeeded();
 
         if (Compat.asyncChatEventPresent()) {
             Bukkit.getPluginManager().registerEvents(new ChatListener(relay), this);

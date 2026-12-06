@@ -55,7 +55,8 @@ public final class KuroBridgeVelocityPlugin {
             relay = bridgeRuntime.start(
                     new VelocityBusinessScheduler(this, proxy, logger),
                     message -> proxy.sendMessage(Component.text(message)),
-                    commandDispatcher::execute);
+                    commandDispatcher::execute,
+                    () -> VelocityEventListener.captureStatus(proxy));
         } catch (ConfigException invalid) {
             logger.error(invalid.getMessage(), invalid);
             return;

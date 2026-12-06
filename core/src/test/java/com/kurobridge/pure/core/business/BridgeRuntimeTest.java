@@ -126,4 +126,75 @@ final class BridgeRuntimeTest {
         assertEquals(1, feedback.size());
         assertTrue(feedback.get(0).contains("未启用"));
     }
+
+    @Test
+    void hotReloadUpdatesForwardRulesAndStatusConfig(@TempDir Path tempDir) throws Exception {
+        Path configFile = tempDir.resolve(ConfigBootstrap.CONFIG_FILE_NAME);
+        Files.writeString(
+                configFile,
+                """
+                {
+                  "channels": ["100"],
+                  "token": "secret-token",
+                  "ws": { "host": "127.0.0.1" },
+                  "forward": {
+                    "gameToPlatform": true,
+                    "platformToGame": true,
+                    "filter": { "keywords": [], "regexes": [] }
+                  },
+                  "status": {
+                    "intervalSeconds": 0,
+                    "liveQuery": true
+                  }
+                }
+                """);
+
+        List<String> broadcasts = new ArrayList<>();
+        com.kurobridge.pure.core.protocol.message.StatusBody initial =
+                new com.kurobridge.pure.core.protocol.message.StatusBody(20.0, 1, 5L, List.of("Steve"));
+        BridgeRuntime runtime = new BridgeRuntime(tempDir, "1.0.0", NOOP_LOGGER);
+        try {
+            BridgeRelay relay = runtime.start(
+                    DirectBusinessScheduler.INSTANCE,
+                    broadcasts::add,
+                    cmd -> CompletableFuture.completedFuture(CommandResultBody.success(List.of())),
+                    () -> initial);
+
+            relay.onPlatformChat(
+                    new com.kurobridge.pure.core.protocol.message.PlatformChatBody("100", "Alice", "badword"));
+            assertEquals(List.of("<Alice> badword"), broadcasts);
+            assertEquals(java.util.Optional.of(initial), relay.latestStatus());
+
+            // Hot reload forward filter + status intervalSeconds
+            Files.writeString(
+                    configFile,
+                    """
+                    {
+                      "channels": ["100"],
+                      "token": "secret-token",
+                      "ws": { "host": "127.0.0.1" },
+                      "forward": {
+                        "gameToPlatform": true,
+                        "platformToGame": true,
+                        "filter": { "keywords": ["badword"], "regexes": [] }
+                      },
+                      "status": {
+                        "intervalSeconds": 1,
+                        "liveQuery": false
+                      }
+                    }
+                    """);
+
+            List<String> feedback = new ArrayList<>();
+            runtime.reload(feedback::add);
+            assertTrue(feedback.stream().anyMatch(line -> line.contains("转发规则")));
+            assertTrue(feedback.stream().anyMatch(line -> line.contains("状态上报配置")));
+
+            relay.onPlatformChat(
+                    new com.kurobridge.pure.core.protocol.message.PlatformChatBody("100", "Alice", "badword"));
+            assertEquals(List.of("<Alice> badword"), broadcasts);
+        } finally {
+            runtime.shutdown();
+        }
+    }
 }

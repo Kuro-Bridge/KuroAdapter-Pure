@@ -493,7 +493,7 @@ class PeerSessionTest {
     void query_status_有缓存回快照data() throws Exception {
         Fakes.FakeConnection connection = new Fakes.FakeConnection();
         PeerSession session = established(connection);
-        hooks.setStatusSupplier(() -> Optional.of(new StatusBody(20.0, 2, 3600)));
+        hooks.setStatusSupplier(() -> Optional.of(new StatusBody(20.0, 2, 3600, List.of("Steve", "Alex"))));
 
         session.onMessage(
                 "{\"header\":{\"type\":\"query\",\"id\":\"" + QUERY_ID + "\"},\"body\":{\"kind\":\"status\"}}");
@@ -504,6 +504,31 @@ class PeerSessionTest {
         assertEquals(2, result.path("body").path("data").path("onlinePlayers").asLong());
         assertEquals(
                 3600, result.path("body").path("data").path("uptimeSeconds").asLong());
+        assertEquals(
+                "Steve", result.path("body").path("data").path("players").get(0).asText());
+        assertEquals(
+                "Alex", result.path("body").path("data").path("players").get(1).asText());
+    }
+
+    @Test
+    void query_players_有快照返回玩家名列表_无快照回no_status_yet() throws Exception {
+        Fakes.FakeConnection connection = new Fakes.FakeConnection();
+        PeerSession session = established(connection);
+
+        session.onMessage(
+                "{\"header\":{\"type\":\"query\",\"id\":\"" + QUERY_ID + "\"},\"body\":{\"kind\":\"players\"}}");
+        JsonNode missing = json(connection.lastSent());
+        assertFalse(missing.path("body").path("ok").asBoolean());
+        assertEquals("no status yet", missing.path("body").path("error").asText());
+
+        hooks.setStatusSupplier(() -> Optional.of(new StatusBody(20.0, 2, 3600, List.of("Steve", "Alex"))));
+        session.onMessage(
+                "{\"header\":{\"type\":\"query\",\"id\":\"" + QUERY_ID + "\"},\"body\":{\"kind\":\"players\"}}");
+        JsonNode ok = json(connection.lastSent());
+        assertTrue(ok.path("body").path("ok").asBoolean());
+        assertEquals(2, ok.path("body").path("data").size());
+        assertEquals("Steve", ok.path("body").path("data").get(0).asText());
+        assertEquals("Alex", ok.path("body").path("data").get(1).asText());
     }
 
     @Test

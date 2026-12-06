@@ -96,8 +96,8 @@ public final class InboundFrames {
         frame.requireRequestId();
         JsonNode body = JsonValidations.requireObject(frame.body());
         String kind = JsonValidations.requireNonEmptyString(body, "kind");
-        if (!"status".equals(kind) && !"bindings".equals(kind)) {
-            throw new FrameValidationException(String.format("query.kind 必须是 status 或 bindings：%s", kind));
+        if (!"status".equals(kind) && !"bindings".equals(kind) && !"players".equals(kind)) {
+            throw new FrameValidationException(String.format("query.kind 必须是 status、bindings 或 players：%s", kind));
         }
         return kind;
     }

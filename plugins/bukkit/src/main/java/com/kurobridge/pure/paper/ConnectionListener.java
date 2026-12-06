@@ -6,9 +6,10 @@ import com.kurobridge.pure.core.business.BridgeRuntime;
 import com.kurobridge.pure.core.business.TpsSampler;
 import com.kurobridge.pure.core.protocol.message.StatusBody;
 import com.kurobridge.pure.core.server.StatusCounts;
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
-import java.util.stream.Collectors;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
@@ -43,22 +44,45 @@ public final class ConnectionListener implements Listener {
         relay.pushStatus(statusSnapshotAfterQuit(event.getPlayer().getUniqueId()));
     }
 
+    /** 实时采集当前服务器状态快照（含在线玩家名列表；供 join 与周期/实时 query 共用）。 */
+    public static StatusBody captureStatus(TpsSampler fallbackTpsSampler) {
+        Collection<? extends Player> online = Bukkit.getOnlinePlayers();
+        List<String> playerNames = new ArrayList<>(online.size());
+        for (Player player : online) {
+            String name = player.getName();
+            if (name != null && !name.isEmpty()) {
+                playerNames.add(name);
+            }
+        }
+        return new StatusBody(
+                Compat.currentTps(fallbackTpsSampler), playerNames.size(), BridgeRuntime.uptimeSeconds(), playerNames);
+    }
+
     /** join 后的状态快照（新玩家已入在线列表，现取即含新玩家的真实值）。 */
     private StatusBody statusSnapshot() {
-        return new StatusBody(
-                Compat.currentTps(fallbackTpsSampler), Bukkit.getOnlinePlayers().size(), BridgeRuntime.uptimeSeconds());
+        return captureStatus(fallbackTpsSampler);
     }
 
     /**
-     * quit 后的状态快照：退出者尚未移出在线列表，现取 UUID 后按
-     * {@link StatusCounts#countExcluding} 剔除退出者计数（双向稳健）。
+     * quit 后的状态快照：退出者尚未移出在线列表，现取在线列表并剔除退出者（双向稳健）。
      */
     private StatusBody statusSnapshotAfterQuit(UUID excluding) {
-        List<UUID> onlineIds =
-                Bukkit.getOnlinePlayers().stream().map(Player::getUniqueId).collect(Collectors.toList());
+        Collection<? extends Player> online = Bukkit.getOnlinePlayers();
+        List<UUID> onlineIds = new ArrayList<>(online.size());
+        List<String> playerNames = new ArrayList<>(online.size());
+        for (Player player : online) {
+            onlineIds.add(player.getUniqueId());
+            if (!excluding.equals(player.getUniqueId())) {
+                String name = player.getName();
+                if (name != null && !name.isEmpty()) {
+                    playerNames.add(name);
+                }
+            }
+        }
         return new StatusBody(
                 Compat.currentTps(fallbackTpsSampler),
                 StatusCounts.countExcluding(onlineIds, excluding),
-                BridgeRuntime.uptimeSeconds());
+                BridgeRuntime.uptimeSeconds(),
+                playerNames);
     }
 }

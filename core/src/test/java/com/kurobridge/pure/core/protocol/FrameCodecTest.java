@@ -135,4 +135,30 @@ class FrameCodecTest {
         OutboundFrames.validate(parsed);
         assertEquals("hello_ack", parsed.type());
     }
+
+    @Test
+    void serverStart与serverStop与status含players与queryPlayers编解码往返() {
+        Frame start = Frames.serverStart(
+                new com.kurobridge.pure.core.protocol.message.ServerLifecycleBody("srv-1", 1760000000000L));
+        Frame parsedStart = FrameCodec.parseWire(FrameCodec.encode(start));
+        var startBody = OutboundFrames.serverStart(parsedStart);
+        assertEquals("srv-1", startBody.serverId());
+        assertEquals(1760000000000L, startBody.timestamp());
+
+        Frame stop = Frames.serverStop(new com.kurobridge.pure.core.protocol.message.ServerLifecycleBody(null, null));
+        Frame parsedStop = FrameCodec.parseWire(FrameCodec.encode(stop));
+        var stopBody = OutboundFrames.serverStop(parsedStop);
+        assertEquals(null, stopBody.serverId());
+        assertEquals(null, stopBody.timestamp());
+
+        Frame status = Frames.status(
+                new com.kurobridge.pure.core.protocol.message.StatusBody(19.5, 2, 120, List.of("Steve", "Alex")));
+        Frame parsedStatus = FrameCodec.parseWire(FrameCodec.encode(status));
+        var statusBody = OutboundFrames.status(parsedStatus);
+        assertEquals(List.of("Steve", "Alex"), statusBody.players());
+
+        Frame queryPlayers = FrameCodec.parseWire(
+                "{\"header\":{\"type\":\"query\",\"id\":\"" + UUID + "\"},\"body\":{\"kind\":\"players\"}}");
+        assertEquals("players", InboundFrames.query(queryPlayers));
+    }
 }

@@ -48,6 +48,30 @@ final class JsonValidations {
         return node.asText();
     }
 
+    /** 可选非空字符串：缺失/null 返回 null；存在但非字符串或空串 = 非法（z.string().min(1).optional()）。 */
+    static String optionalNonEmptyString(JsonNode body, String field) {
+        JsonNode node = body.get(field);
+        if (node == null || node.isNull()) {
+            return null;
+        }
+        if (!node.isTextual() || node.asText().isEmpty()) {
+            throw new FrameValidationException(String.format("%s 必须是非空字符串", field));
+        }
+        return node.asText();
+    }
+
+    /** 可选非负整数：缺失/null 返回 null；存在但非 >=0 整数 = 非法（z.number().int().nonnegative().optional()）。 */
+    static Long optionalNonNegativeLong(JsonNode body, String field) {
+        JsonNode node = body.get(field);
+        if (node == null || node.isNull()) {
+            return null;
+        }
+        if (!node.isNumber() || !isIntegral(node) || node.doubleValue() < 0) {
+            throw new FrameValidationException(String.format("%s 必须是 >=0 的整数", field));
+        }
+        return node.longValue();
+    }
+
     static String requireSemver(JsonNode body, String field) {
         String value = requireNonEmptyString(body, field);
         if (!SEMVER_PATTERN.matcher(value).matches()) {
@@ -98,6 +122,25 @@ final class JsonValidations {
     static List<String> requireNonEmptyStringArray(JsonNode body, String field) {
         JsonNode node = body.get(field);
         if (node == null || !node.isArray()) {
+            throw new FrameValidationException(String.format("%s 必须是字符串数组", field));
+        }
+        List<String> values = new ArrayList<>(node.size());
+        for (JsonNode element : node) {
+            if (!element.isTextual() || element.asText().isEmpty()) {
+                throw new FrameValidationException(String.format("%s 的元素必须是非空字符串", field));
+            }
+            values.add(element.asText());
+        }
+        return values;
+    }
+
+    /** 可选非空字符串数组（status.players 等，元素 min(1)）。缺失返回 null。 */
+    static List<String> optionalNonEmptyStringArray(JsonNode body, String field) {
+        JsonNode node = body.get(field);
+        if (node == null || node.isNull()) {
+            return null;
+        }
+        if (!node.isArray()) {
             throw new FrameValidationException(String.format("%s 必须是字符串数组", field));
         }
         List<String> values = new ArrayList<>(node.size());

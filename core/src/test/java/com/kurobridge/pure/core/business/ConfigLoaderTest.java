@@ -177,4 +177,59 @@ class ConfigLoaderTest {
         assertTrue(Files.exists(file));
         assertThrows(ConfigException.class, () -> ConfigLoader.load(tempDir.resolve("missing.json")));
     }
+
+    @Test
+    void forward与status段_完整解析与缺省值() {
+        PureConfig defaults = ConfigLoader.parse("{\"channels\":[]}");
+        assertTrue(defaults.forward().gameToPlatform());
+        assertTrue(defaults.forward().platformToGame());
+        assertTrue(defaults.forward().isEventEnabled("server_start"));
+        assertTrue(defaults.forward().keywords().isEmpty());
+        assertTrue(defaults.forward().regexes().isEmpty());
+        assertEquals(60, defaults.status().intervalSeconds());
+        assertTrue(defaults.status().liveQuery());
+
+        PureConfig custom = ConfigLoader.parse("{"
+                + "\"channels\":[\"10001\"],"
+                + "\"forward\":{"
+                + "  \"gameToPlatform\":true,"
+                + "  \"platformToGame\":false,"
+                + "  \"events\":{\"death\":false,\"server_stop\":false},"
+                + "  \"filter\":{\"keywords\":[\"bad\",\"bad\"],\"regexes\":[\"^foo\",\"^foo\"]}"
+                + "},"
+                + "\"status\":{\"intervalSeconds\":0,\"liveQuery\":false}"
+                + "}");
+        assertTrue(custom.forward().gameToPlatform());
+        assertEquals(false, custom.forward().platformToGame());
+        assertEquals(false, custom.forward().isEventEnabled("death"));
+        assertEquals(false, custom.forward().isEventEnabled("server_stop"));
+        assertTrue(custom.forward().isEventEnabled("chat"));
+        assertEquals(List.of("bad"), custom.forward().keywords());
+        assertEquals(List.of("^foo"), custom.forward().regexes());
+        assertEquals(0, custom.status().intervalSeconds());
+        assertEquals(false, custom.status().liveQuery());
+    }
+
+    @Test
+    void forward与status非法值_抛ConfigException() {
+        assertThrows(ConfigException.class, () -> ConfigLoader.parse("{\"channels\":[],\"forward\":\"bad\"}"));
+        assertThrows(
+                ConfigException.class,
+                () -> ConfigLoader.parse("{\"channels\":[],\"forward\":{\"gameToPlatform\":\"yes\"}}"));
+        assertThrows(
+                ConfigException.class,
+                () -> ConfigLoader.parse("{\"channels\":[],\"forward\":{\"events\":{\"chat\":1}}}"));
+        assertThrows(
+                ConfigException.class,
+                () -> ConfigLoader.parse("{\"channels\":[],\"forward\":{\"filter\":{\"regexes\":[\"[unclosed\"]}}}"));
+        assertThrows(
+                ConfigException.class,
+                () -> ConfigLoader.parse("{\"channels\":[],\"status\":{\"intervalSeconds\":-1}}"));
+        assertThrows(
+                ConfigException.class,
+                () -> ConfigLoader.parse("{\"channels\":[],\"status\":{\"intervalSeconds\":1.5}}"));
+        assertThrows(
+                ConfigException.class,
+                () -> ConfigLoader.parse("{\"channels\":[],\"status\":{\"liveQuery\":\"yes\"}}"));
+    }
 }

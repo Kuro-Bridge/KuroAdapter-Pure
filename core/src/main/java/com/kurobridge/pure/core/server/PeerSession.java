@@ -270,7 +270,7 @@ public final class PeerSession {
         }
     }
 
-    /** query 请求：协议层本地作答（status 用最近快照；bindings 用绑定表实时快照）。 */
+    /** query 请求：协议层本地作答（status 用最新/缓存快照；bindings 用绑定表实时快照；players 用在线玩家名列表）。 */
     private void answerQuery(String id, String kind) {
         switch (kind) {
             case "status": {
@@ -286,6 +286,14 @@ public final class PeerSession {
                         QueryResultBody.success(
                                 Frames.stringList(context.channelBindings().get())))));
                 break;
+            case "players": {
+                Optional<StatusBody> snapshot = context.hooks().latestStatus();
+                QueryResultBody result = snapshot.map(status -> QueryResultBody.success(Frames.stringList(
+                                status.players() != null ? status.players() : Collections.emptyList())))
+                        .orElseGet(() -> QueryResultBody.failure("no status yet"));
+                connection.send(FrameCodec.encode(Frames.queryResult(id, result)));
+                break;
+            }
             default:
                 context.logger().warn(String.format("未知 query kind：%s", kind));
                 break;

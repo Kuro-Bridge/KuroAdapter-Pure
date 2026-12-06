@@ -1,19 +1,28 @@
-// 服务器状态事件体（无 channel——全服状态；事件驱动推送，无周期上报）
+// 服务器状态事件体（无 channel——全服状态；支持事件驱动与可配置周期上报）
 package com.kurobridge.pure.core.protocol.message;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import java.util.Objects;
 
-/** 状态 body：tps 为任意非负数值；onlinePlayers/uptimeSeconds 为非负整数。 */
+/** 状态 body：tps 为任意非负数值；onlinePlayers/uptimeSeconds 为非负整数；players 可选（在线玩家名列表）。 */
 public final class StatusBody {
 
     private final double tps;
     private final long onlinePlayers;
     private final long uptimeSeconds;
+    private final List<String> players;
 
     public StatusBody(double tps, long onlinePlayers, long uptimeSeconds) {
+        this(tps, onlinePlayers, uptimeSeconds, null);
+    }
+
+    public StatusBody(double tps, long onlinePlayers, long uptimeSeconds, List<String> players) {
         this.tps = tps;
         this.onlinePlayers = onlinePlayers;
         this.uptimeSeconds = uptimeSeconds;
+        this.players = players == null ? null : Collections.unmodifiableList(new ArrayList<>(players));
     }
 
     public double tps() {
@@ -28,6 +37,11 @@ public final class StatusBody {
         return uptimeSeconds;
     }
 
+    /** 当前在线玩家名列表（可选；null 表示未上报该字段）。 */
+    public List<String> players() {
+        return players;
+    }
+
     @Override
     public boolean equals(Object obj) {
         if (this == obj) {
@@ -39,16 +53,18 @@ public final class StatusBody {
         StatusBody other = (StatusBody) obj;
         return Double.doubleToLongBits(tps) == Double.doubleToLongBits(other.tps)
                 && onlinePlayers == other.onlinePlayers
-                && uptimeSeconds == other.uptimeSeconds;
+                && uptimeSeconds == other.uptimeSeconds
+                && Objects.equals(players, other.players);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(tps, onlinePlayers, uptimeSeconds);
+        return Objects.hash(tps, onlinePlayers, uptimeSeconds, players);
     }
 
     @Override
     public String toString() {
-        return "StatusBody[tps=" + tps + ", onlinePlayers=" + onlinePlayers + ", uptimeSeconds=" + uptimeSeconds + "]";
+        return "StatusBody[tps=" + tps + ", onlinePlayers=" + onlinePlayers + ", uptimeSeconds=" + uptimeSeconds
+                + ", players=" + players + "]";
     }
 }

@@ -99,4 +99,59 @@ final class BridgeRelayTest {
         relay.pushStatus(snapshot);
         assertEquals(Optional.of(snapshot), relay.latestStatus());
     }
+
+    @Test
+    void forwardRulesFilterPlatformChatAndSupportHotReplace() {
+        ConfigBindingStore bindings = new ConfigBindingStore(List.of("100"));
+        List<String> broadcasts = new ArrayList<>();
+        ForwardRules blockBadWord = ForwardRules.fromConfig(new PureConfig.ForwardConfig(
+                true, true, java.util.Map.of(), List.of("secret"), List.of("^\\[BLOCK\\]")));
+        BridgeRelay relay = new BridgeRelay(
+                bindings,
+                blockBadWord,
+                new AdminTable(List.of()),
+                broadcasts::add,
+                cmd -> CompletableFuture.completedFuture(CommandResultBody.success(List.of())),
+                NOOP_LOGGER);
+
+        relay.onPlatformChat(new PlatformChatBody("100", "Alice", "hello"));
+        relay.onPlatformChat(new PlatformChatBody("100", "Bob", "my secret code"));
+        relay.onPlatformChat(new PlatformChatBody("100", "Carol", "[BLOCK] ad"));
+        assertEquals(List.of("<Alice> hello"), broadcasts);
+
+        // Hot-swap rules to disable platformToGame completely
+        relay.replaceRules(ForwardRules.fromConfig(
+                new PureConfig.ForwardConfig(true, false, java.util.Map.of(), List.of(), List.of())));
+        relay.onPlatformChat(new PlatformChatBody("100", "Alice", "blocked now"));
+        assertEquals(List.of("<Alice> hello"), broadcasts);
+    }
+
+    @Test
+    void latestStatusUsesLiveCollectorWhenEnabledOrCacheMissing() {
+        BridgeRelay relay = new BridgeRelay(
+                new ConfigBindingStore(List.of()),
+                ForwardRules.allowAll(),
+                new AdminTable(List.of()),
+                msg -> {},
+                cmd -> CompletableFuture.completedFuture(CommandResultBody.success(List.of())),
+                NOOP_LOGGER);
+
+        StatusBody live1 = new StatusBody(20.0, 1, 10L, List.of("Steve"));
+        StatusBody live2 = new StatusBody(19.5, 2, 20L, List.of("Steve", "Alex"));
+        java.util.concurrent.atomic.AtomicReference<StatusBody> current =
+                new java.util.concurrent.atomic.AtomicReference<>(live1);
+        relay.setStatusCollector(current::get);
+
+        // No cache yet -> collects live1
+        assertEquals(Optional.of(live1), relay.latestStatus());
+
+        // liveQueryEnabled=true -> collects live2
+        current.set(live2);
+        assertEquals(Optional.of(live2), relay.latestStatus());
+
+        // liveQueryEnabled=false -> returns cached live2 without re-collecting
+        relay.setLiveQueryEnabled(false);
+        current.set(new StatusBody(18.0, 0, 30L, List.of()));
+        assertEquals(Optional.of(live2), relay.latestStatus());
+    }
 }

@@ -35,7 +35,8 @@ public final class KuroBridgeBungeePlugin extends Plugin {
             relay = bridgeRuntime.start(
                     new BungeeBusinessScheduler(this),
                     message -> getProxy().broadcast(new TextComponent(message)),
-                    command -> CompletableFuture.completedFuture(commandDispatcher.execute(command)));
+                    command -> CompletableFuture.completedFuture(commandDispatcher.execute(command)),
+                    () -> BungeeEventListener.captureStatus(this));
         } catch (ConfigException invalid) {
             getLogger().log(Level.SEVERE, invalid.getMessage(), invalid);
             throw invalid;

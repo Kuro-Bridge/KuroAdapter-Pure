@@ -54,4 +54,14 @@ class ConfigReloadReportTest {
 
         assertEquals(List.of("ws.host", "ws.port"), report.restartPending());
     }
+
+    @Test
+    void forward与status变化_进已热更组() {
+        ConfigReloadReport report = ConfigReloadReport.diff(
+                parse("{\"channels\":[]}"),
+                parse("{\"channels\":[],\"forward\":{\"platformToGame\":false},\"status\":{\"intervalSeconds\":30}}"));
+
+        assertEquals(List.of("转发规则", "状态上报配置"), report.hotApplied());
+        assertTrue(report.restartPending().isEmpty());
+    }
 }

@@ -29,6 +29,13 @@ public final class ExecutorTimeoutScheduler implements TimeoutScheduler, AutoClo
         return () -> future.cancel(false);
     }
 
+    /** 固定周期调度（用于周期性 status 上报等后台任务）。 */
+    public Cancellable scheduleAtFixedRate(long initialDelayMillis, long periodMillis, Runnable task) {
+        ScheduledFuture<?> future = executor.scheduleAtFixedRate(
+                task, Math.max(0, initialDelayMillis), Math.max(1, periodMillis), TimeUnit.MILLISECONDS);
+        return () -> future.cancel(false);
+    }
+
     @Override
     public void close() {
         executor.shutdownNow();

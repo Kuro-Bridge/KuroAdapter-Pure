@@ -11,6 +11,7 @@ import com.kurobridge.pure.core.protocol.message.GameChatBody;
 import com.kurobridge.pure.core.protocol.message.JoinBody;
 import com.kurobridge.pure.core.protocol.message.LeaveBody;
 import com.kurobridge.pure.core.protocol.message.QueryResultBody;
+import com.kurobridge.pure.core.protocol.message.ServerLifecycleBody;
 import com.kurobridge.pure.core.protocol.message.StatusBody;
 import java.util.List;
 
@@ -76,11 +77,15 @@ public final class Frames {
     }
 
     public static Frame status(StatusBody status) {
-        ObjectNode body = Json.MAPPER.createObjectNode();
-        body.set("tps", tpsNode(status.tps()));
-        body.put("onlinePlayers", status.onlinePlayers());
-        body.put("uptimeSeconds", status.uptimeSeconds());
-        return event("status", body);
+        return event("status", (ObjectNode) statusNode(status));
+    }
+
+    public static Frame serverStart(ServerLifecycleBody lifecycle) {
+        return event("server_start", serverLifecycleNode(lifecycle));
+    }
+
+    public static Frame serverStop(ServerLifecycleBody lifecycle) {
+        return event("server_stop", serverLifecycleNode(lifecycle));
     }
 
     public static Frame bindingsUpdated(BindingsUpdatedBody updated) {
@@ -128,7 +133,23 @@ public final class Frames {
         node.set("tps", tpsNode(status.tps()));
         node.put("onlinePlayers", status.onlinePlayers());
         node.put("uptimeSeconds", status.uptimeSeconds());
+        if (status.players() != null) {
+            node.set("players", stringArray(status.players()));
+        }
         return node;
+    }
+
+    private static ObjectNode serverLifecycleNode(ServerLifecycleBody lifecycle) {
+        ObjectNode body = Json.MAPPER.createObjectNode();
+        if (lifecycle != null) {
+            if (lifecycle.serverId() != null) {
+                body.put("serverId", lifecycle.serverId());
+            }
+            if (lifecycle.timestamp() != null) {
+                body.put("timestamp", lifecycle.timestamp());
+            }
+        }
+        return body;
     }
 
     /** 字符串数组节点（query kind=bindings 的 data 形状）。 */

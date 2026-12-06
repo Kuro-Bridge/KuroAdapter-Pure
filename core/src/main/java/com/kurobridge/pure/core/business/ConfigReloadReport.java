@@ -34,6 +34,12 @@ public final class ConfigReloadReport {
         if (!previous.admins().equals(next.admins())) {
             hot.add("管理员表");
         }
+        if (!previous.forward().equals(next.forward())) {
+            hot.add("转发规则");
+        }
+        if (!previous.status().equals(next.status())) {
+            hot.add("状态上报配置");
+        }
 
         List<String> pending = new ArrayList<>();
         if (!previous.token().equals(next.token())) {

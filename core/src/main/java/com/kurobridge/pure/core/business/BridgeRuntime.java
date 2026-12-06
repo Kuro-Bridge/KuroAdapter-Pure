@@ -2,12 +2,14 @@
 package com.kurobridge.pure.core.business;
 
 import com.kurobridge.pure.core.protocol.message.CommandResultBody;
+import com.kurobridge.pure.core.protocol.message.StatusBody;
 import com.kurobridge.pure.core.server.BusinessScheduler;
 import com.kurobridge.pure.core.server.ExecutorTimeoutScheduler;
 import com.kurobridge.pure.core.server.KbLogger;
 import com.kurobridge.pure.core.server.PureWsServer;
 import com.kurobridge.pure.core.server.ServerTimeouts;
 import com.kurobridge.pure.core.server.SessionContext;
+import com.kurobridge.pure.core.server.TimeoutScheduler;
 import java.io.IOException;
 import java.lang.management.ManagementFactory;
 import java.nio.file.Files;
@@ -17,16 +19,18 @@ import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.Supplier;
 
 /**
  * 平台无关的插件生命周期协调器（Bukkit / Bungee / Velocity 共用）：
  *
  * <ul>
  *   <li>{@link #start}：建目录 → 配置引导（config.jsonc 优先，旧 config.json 回退）→ 空 token fail-fast
- *       → 装配 {@link ConfigBindingStore} / {@link BridgeRelay} / {@link PureWsServer} → 阻塞等待端口绑定；</li>
- *   <li>{@link #reload(Consumer)}：读盘重解析（失败保留旧配置）→ 热更 channels / admins →
+ *       → 装配 {@link ConfigBindingStore} / {@link BridgeRelay} / {@link PureWsServer} → 阻塞等待端口绑定
+ *       → 广播 {@code server_start} → 启动周期性 {@code status} 上报任务；</li>
+ *   <li>{@link #reload(Consumer)}：读盘重解析（失败保留旧配置）→ 热更 channels / admins / forward / status →
  *       空 token 警告 → 按 {@link ConfigReloadReport} 输出统一回执；</li>
- *   <li>{@link #shutdown()}：向已握手对端发送 close 1001 并优雅关闭 WS 服务端与定时器。</li>
+ *   <li>{@link #shutdown()}：取消周期任务 → 广播 {@code server_stop} → 向已握手对端发送 close 1001 并优雅关闭 WS 服务端与定时器。</li>
  * </ul>
  */
 public final class BridgeRuntime {
@@ -40,6 +44,9 @@ public final class BridgeRuntime {
     private volatile BridgeRelay relay;
     private volatile PureWsServer server;
     private volatile ExecutorTimeoutScheduler timeoutScheduler;
+    private volatile BusinessScheduler businessScheduler;
+    private volatile Supplier<StatusBody> statusCollector;
+    private volatile TimeoutScheduler.Cancellable statusReportTask;
 
     public BridgeRuntime(Path dataDir, String pluginVersion, KbLogger logger) {
         this.dataDir = Objects.requireNonNull(dataDir, "dataDir");
@@ -48,13 +55,26 @@ public final class BridgeRuntime {
     }
 
     /**
-     * 启动配置引导与 WS 服务端。失败时自动回收内部资源并抛出 {@link ConfigException} 或
-     * {@link IllegalStateException}（调用方按需上报或中止插件启用）。
+     * 启动配置引导与 WS 服务端（无实时状态采集器重载，保持向后兼容）。
      */
     public BridgeRelay start(
             BusinessScheduler businessScheduler,
             Consumer<String> platformChatBroadcaster,
             Function<String, CompletableFuture<CommandResultBody>> commandExecutor) {
+        return start(businessScheduler, platformChatBroadcaster, commandExecutor, null);
+    }
+
+    /**
+     * 启动配置引导与 WS 服务端。失败时自动回收内部资源并抛出 {@link ConfigException} 或
+     * {@link IllegalStateException}（调用方按需上报或中止插件启用）。
+     *
+     * @param statusCollector 可选平台状态采集器（非空时用于周期 status 上报与 query 实时采集）
+     */
+    public BridgeRelay start(
+            BusinessScheduler businessScheduler,
+            Consumer<String> platformChatBroadcaster,
+            Function<String, CompletableFuture<CommandResultBody>> commandExecutor,
+            Supplier<StatusBody> statusCollector) {
         Objects.requireNonNull(businessScheduler, "businessScheduler");
         Objects.requireNonNull(platformChatBroadcaster, "platformChatBroadcaster");
         Objects.requireNonNull(commandExecutor, "commandExecutor");
@@ -65,11 +85,14 @@ public final class BridgeRuntime {
         ConfigBindingStore bindingStore = new ConfigBindingStore(loaded.channels());
         BridgeRelay bridgeRelay = new BridgeRelay(
                 bindingStore,
-                ForwardRules.EMPTY,
+                ForwardRules.fromConfig(loaded.forward()),
                 new AdminTable(loaded.admins()),
                 platformChatBroadcaster,
                 commandExecutor,
                 logger);
+        bridgeRelay.setStatusCollector(statusCollector);
+        bridgeRelay.setLiveQueryEnabled(loaded.status().liveQuery());
+
         ExecutorTimeoutScheduler scheduler = new ExecutorTimeoutScheduler();
         SessionContext context = new SessionContext(
                 loaded.serverId(),
@@ -104,6 +127,8 @@ public final class BridgeRuntime {
         }
 
         this.timeoutScheduler = scheduler;
+        this.businessScheduler = businessScheduler;
+        this.statusCollector = statusCollector;
         this.server = wsServer;
         this.bindings = bindingStore;
         this.relay = bridgeRelay;
@@ -111,6 +136,8 @@ public final class BridgeRuntime {
 
         bridgeRelay.attach(wsServer);
         bindingStore.addChangeListener(bridgeRelay::bindingsUpdated);
+        bridgeRelay.serverStart(loaded.serverId());
+        reschedulePeriodicStatus(loaded.status().intervalSeconds());
 
         logger.info("就绪：serverId=" + loaded.serverId() + "，host=" + (host == null ? "全部接口" : host) + "，端口=" + actualPort
                 + (port == 0 ? "（动态分配）" : "") + "，绑定频道=" + loaded.channels() + "，鉴权=开启（非空 token）");
@@ -118,7 +145,7 @@ public final class BridgeRuntime {
     }
 
     /**
-     * 运行期热重载（`/kurobridge reload` 统一实现）：失败保留旧配置；成功则热更 channels / admins，
+     * 运行期热重载（`/kurobridge reload` 统一实现）：失败保留旧配置；成功则热更 channels / admins / forward / status，
      * 并经 {@code feedback} 输出统一回执文案。
      */
     public void reload(Consumer<String> feedback) {
@@ -144,6 +171,13 @@ public final class BridgeRuntime {
         if (!next.admins().equals(current.admins())) {
             currentRelay.replaceAdmins(new AdminTable(next.admins()));
         }
+        if (!next.forward().equals(current.forward())) {
+            currentRelay.replaceRules(ForwardRules.fromConfig(next.forward()));
+        }
+        if (!next.status().equals(current.status())) {
+            currentRelay.setLiveQueryEnabled(next.status().liveQuery());
+            reschedulePeriodicStatus(next.status().intervalSeconds());
+        }
         this.config = next;
 
         if (next.token() == null || next.token().trim().isEmpty()) {
@@ -158,8 +192,14 @@ public final class BridgeRuntime {
         feedback.accept("待重启（重启后生效）：" + joinOrNone(report.restartPending()));
     }
 
-    /** 优雅关闭 WS 服务端（已握手对端 close 1001）并回收定时器。 */
+    /** 优雅关闭：停止周期上报 → 广播 server_stop → 已握手对端 close 1001 并回收定时器。 */
     public void shutdown() {
+        cancelPeriodicStatus();
+        BridgeRelay currentRelay = relay;
+        PureConfig currentConfig = config;
+        if (currentRelay != null && currentConfig != null) {
+            currentRelay.serverStop(currentConfig.serverId());
+        }
         PureWsServer currentServer = server;
         server = null;
         if (currentServer != null) {
@@ -174,6 +214,8 @@ public final class BridgeRuntime {
         if (currentScheduler != null) {
             currentScheduler.close();
         }
+        businessScheduler = null;
+        statusCollector = null;
         bindings = null;
         relay = null;
         config = null;
@@ -198,6 +240,43 @@ public final class BridgeRuntime {
     /** JVM uptime（秒），各平台 status 快照共用。 */
     public static long uptimeSeconds() {
         return ManagementFactory.getRuntimeMXBean().getUptime() / 1000L;
+    }
+
+    private void reschedulePeriodicStatus(int intervalSeconds) {
+        cancelPeriodicStatus();
+        ExecutorTimeoutScheduler scheduler = timeoutScheduler;
+        BusinessScheduler bizScheduler = businessScheduler;
+        Supplier<StatusBody> collector = statusCollector;
+        BridgeRelay currentRelay = relay;
+        if (intervalSeconds <= 0
+                || scheduler == null
+                || bizScheduler == null
+                || collector == null
+                || currentRelay == null) {
+            return;
+        }
+        long periodMillis = intervalSeconds * 1000L;
+        statusReportTask = scheduler.scheduleAtFixedRate(
+                periodMillis,
+                periodMillis,
+                () -> bizScheduler.dispatch(() -> {
+                    try {
+                        StatusBody snapshot = collector.get();
+                        if (snapshot != null) {
+                            currentRelay.pushStatus(snapshot);
+                        }
+                    } catch (RuntimeException failure) {
+                        logger.warn("周期采集服务器状态失败：" + failure.getMessage());
+                    }
+                }));
+    }
+
+    private void cancelPeriodicStatus() {
+        TimeoutScheduler.Cancellable task = statusReportTask;
+        statusReportTask = null;
+        if (task != null) {
+            task.cancel();
+        }
     }
 
     private PureConfig loadOrCreateConfig(Path configFile) {

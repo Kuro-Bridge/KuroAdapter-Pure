@@ -15,6 +15,8 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
+import java.util.regex.PatternSyntaxException;
 
 /**
  * 配置解析（纯函数）。行为对齐主仓 bridge/core/src/business/config.ts 的 parseConfig
@@ -35,7 +37,10 @@ public final class ConfigLoader {
 
     private static final String EXPECTED_SHAPE =
             "配置不合法（期望 { channels: string[], token?: string, admins?: {channel, users}[], "
-                    + "ws?: { host?: string, port?: 1-65535 }, server?: { id?: 非空字符串 } }）";
+                    + "ws?: { host?: string, port?: 1-65535 }, server?: { id?: 非空字符串 }, "
+                    + "forward?: { gameToPlatform?: boolean, platformToGame?: boolean, events?: object, "
+                    + "filter?: { keywords?: string[], regexes?: string[] } }, "
+                    + "status?: { intervalSeconds?: >=0整数, liveQuery?: boolean } }）";
 
     private ConfigLoader() {}
 
@@ -72,7 +77,9 @@ public final class ConfigLoader {
         List<PureConfig.AdminMapping> admins = parseAdmins(root.get("admins"));
         PureConfig.WsListen ws = parseWs(root.get("ws"));
         String serverId = parseServer(root.get("server"));
-        return new PureConfig(channels, token, admins, ws, serverId);
+        PureConfig.ForwardConfig forward = parseForward(root.get("forward"));
+        PureConfig.StatusConfig status = parseStatus(root.get("status"));
+        return new PureConfig(channels, token, admins, ws, serverId, forward, status);
     }
 
     private static List<String> parseChannels(JsonNode node) {
@@ -191,5 +198,110 @@ public final class ConfigLoader {
             throw new ConfigException("server.id 必须是非空字符串");
         }
         return idNode.asText();
+    }
+
+    private static PureConfig.ForwardConfig parseForward(JsonNode node) {
+        if (node == null || node.isNull()) {
+            return PureConfig.ForwardConfig.defaults();
+        }
+        if (!node.isObject()) {
+            throw new ConfigException("forward 必须是对象");
+        }
+        boolean gameToPlatform = parseOptionalBoolean(node.get("gameToPlatform"), "forward.gameToPlatform", true);
+        boolean platformToGame = parseOptionalBoolean(node.get("platformToGame"), "forward.platformToGame", true);
+        Map<String, Boolean> events = parseForwardEvents(node.get("events"));
+        List<String> keywords = Collections.emptyList();
+        List<String> regexes = Collections.emptyList();
+        JsonNode filterNode = node.get("filter");
+        if (filterNode != null && !filterNode.isNull()) {
+            if (!filterNode.isObject()) {
+                throw new ConfigException("forward.filter 必须是对象");
+            }
+            keywords = parseOptionalNonEmptyStringArray(filterNode.get("keywords"), "forward.filter.keywords");
+            regexes = parseOptionalNonEmptyStringArray(filterNode.get("regexes"), "forward.filter.regexes");
+            for (String regex : regexes) {
+                try {
+                    Pattern.compile(regex);
+                } catch (PatternSyntaxException invalid) {
+                    throw new ConfigException("forward.filter.regexes 包含非法正则表达式：" + regex, invalid);
+                }
+            }
+        }
+        return new PureConfig.ForwardConfig(gameToPlatform, platformToGame, events, keywords, regexes);
+    }
+
+    private static Map<String, Boolean> parseForwardEvents(JsonNode node) {
+        if (node == null || node.isNull()) {
+            return Collections.emptyMap();
+        }
+        if (!node.isObject()) {
+            throw new ConfigException("forward.events 必须是对象");
+        }
+        Map<String, Boolean> events = new LinkedHashMap<>();
+        for (String eventName : PureConfig.ForwardConfig.SUPPORTED_EVENTS) {
+            JsonNode flagNode = node.get(eventName);
+            if (flagNode != null && !flagNode.isNull()) {
+                if (!flagNode.isBoolean()) {
+                    throw new ConfigException("forward.events." + eventName + " 必须是布尔值");
+                }
+                events.put(eventName, flagNode.asBoolean());
+            }
+        }
+        return events;
+    }
+
+    private static PureConfig.StatusConfig parseStatus(JsonNode node) {
+        if (node == null || node.isNull()) {
+            return PureConfig.StatusConfig.defaults();
+        }
+        if (!node.isObject()) {
+            throw new ConfigException("status 必须是对象");
+        }
+        int intervalSeconds = PureConfig.StatusConfig.DEFAULT_INTERVAL_SECONDS;
+        JsonNode intervalNode = node.get("intervalSeconds");
+        if (intervalNode != null && !intervalNode.isNull()) {
+            boolean integral = intervalNode.isIntegralNumber()
+                    || intervalNode.isFloatingPointNumber()
+                            && !Double.isInfinite(intervalNode.doubleValue())
+                            && intervalNode.doubleValue() == Math.rint(intervalNode.doubleValue());
+            if (!intervalNode.isNumber()
+                    || !integral
+                    || intervalNode.longValue() < 0
+                    || intervalNode.longValue() > Integer.MAX_VALUE) {
+                throw new ConfigException("status.intervalSeconds 必须是 >=0 的整数");
+            }
+            intervalSeconds = (int) intervalNode.longValue();
+        }
+        boolean liveQuery = parseOptionalBoolean(node.get("liveQuery"), "status.liveQuery", true);
+        return new PureConfig.StatusConfig(intervalSeconds, liveQuery);
+    }
+
+    private static boolean parseOptionalBoolean(JsonNode node, String field, boolean defaultValue) {
+        if (node == null || node.isNull()) {
+            return defaultValue;
+        }
+        if (!node.isBoolean()) {
+            throw new ConfigException(field + " 必须是布尔值");
+        }
+        return node.asBoolean();
+    }
+
+    private static List<String> parseOptionalNonEmptyStringArray(JsonNode node, String field) {
+        if (node == null || node.isNull()) {
+            return Collections.emptyList();
+        }
+        if (!node.isArray()) {
+            throw new ConfigException(field + " 必须是字符串数组");
+        }
+        List<String> values = new ArrayList<>(node.size());
+        for (JsonNode element : node) {
+            if (!element.isTextual() || element.asText().isEmpty()) {
+                throw new ConfigException(field + " 的元素必须是非空字符串");
+            }
+            if (!values.contains(element.asText())) {
+                values.add(element.asText());
+            }
+        }
+        return values;
     }
 }
