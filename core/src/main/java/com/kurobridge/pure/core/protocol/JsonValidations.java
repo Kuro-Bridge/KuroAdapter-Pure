@@ -9,6 +9,10 @@ import java.util.regex.Pattern;
 final class JsonValidations {
 
     private static final Pattern SEMVER_PATTERN = Pattern.compile("^\\d+\\.\\d+\\.\\d+$");
+    private static final Pattern CAPABILITY_PATTERN = Pattern.compile("^[a-z][a-z0-9_]*$");
+    private static final Pattern ERROR_CODE_PATTERN = Pattern.compile("^[A-Z][A-Z0-9_]*$");
+    private static final Pattern PLAYER_UUID_PATTERN = Pattern.compile("^[\\x21-\\x7E]{1,64}$");
+    private static final int MAX_CAPABILITIES = 64;
 
     private JsonValidations() {}
 
@@ -36,10 +40,10 @@ final class JsonValidations {
         return node.asText();
     }
 
-    /** 可选字符串：缺失/null 返回 null；存在但非字符串 = 非法（z.string().optional()）。 */
+    /** 可选字符串：缺失返回 null；传 null 或非字符串 = 非法（z.string().optional()）。 */
     static String optionalString(JsonNode body, String field) {
         JsonNode node = body.get(field);
-        if (node == null || node.isNull()) {
+        if (node == null) {
             return null;
         }
         if (!node.isTextual()) {
@@ -48,10 +52,10 @@ final class JsonValidations {
         return node.asText();
     }
 
-    /** 可选非空字符串：缺失/null 返回 null；存在但非字符串或空串 = 非法（z.string().min(1).optional()）。 */
+    /** 可选非空字符串：缺失返回 null；传 null、非字符串或空串 = 非法（z.string().min(1).optional()）。 */
     static String optionalNonEmptyString(JsonNode body, String field) {
         JsonNode node = body.get(field);
-        if (node == null || node.isNull()) {
+        if (node == null) {
             return null;
         }
         if (!node.isTextual() || node.asText().isEmpty()) {
@@ -60,16 +64,63 @@ final class JsonValidations {
         return node.asText();
     }
 
-    /** 可选非负整数：缺失/null 返回 null；存在但非 >=0 整数 = 非法（z.number().int().nonnegative().optional()）。 */
+    /** 可选非负整数：缺失返回 null；传 null 或非 >=0 整数 = 非法（z.number().int().nonnegative().optional()）。 */
     static Long optionalNonNegativeLong(JsonNode body, String field) {
         JsonNode node = body.get(field);
-        if (node == null || node.isNull()) {
+        if (node == null) {
             return null;
         }
         if (!node.isNumber() || !isIntegral(node) || node.doubleValue() < 0) {
             throw new FrameValidationException(String.format("%s 必须是 >=0 的整数", field));
         }
         return node.longValue();
+    }
+
+    /** 可选玩家唯一标识：1..64 位可打印非空白 ASCII（兼容 UUID / 无连字符 UUID / Floodgate UUID / 基岩 XUID）。 */
+    static String optionalPlayerUuid(JsonNode body, String field) {
+        String value = optionalNonEmptyString(body, field);
+        if (value == null) {
+            return null;
+        }
+        if (!PLAYER_UUID_PATTERN.matcher(value).matches()) {
+            throw new FrameValidationException(String.format("%s 必须是 1..64 位可打印非空白 ASCII：%s", field, value));
+        }
+        return value;
+    }
+
+    /** 可选结构化错误码：UPPER_SNAKE_CASE（^[A-Z][A-Z0-9_]*$）。 */
+    static String optionalErrorCode(JsonNode body, String field) {
+        String value = optionalNonEmptyString(body, field);
+        if (value == null) {
+            return null;
+        }
+        if (!ERROR_CODE_PATTERN.matcher(value).matches()) {
+            throw new FrameValidationException(String.format("%s 必须是 UPPER_SNAKE_CASE 错误码：%s", field, value));
+        }
+        return value;
+    }
+
+    /** 可选握手能力列表（snake_case，最多 64 项）。 */
+    static List<String> optionalCapabilities(JsonNode body, String field) {
+        JsonNode node = body.get(field);
+        if (node == null) {
+            return null;
+        }
+        if (!node.isArray()) {
+            throw new FrameValidationException(String.format("%s 必须是字符串数组", field));
+        }
+        if (node.size() > MAX_CAPABILITIES) {
+            throw new FrameValidationException(String.format("%s 最多允许 %d 项", field, MAX_CAPABILITIES));
+        }
+        List<String> values = new ArrayList<>(node.size());
+        for (JsonNode element : node) {
+            if (!element.isTextual()
+                    || !CAPABILITY_PATTERN.matcher(element.asText()).matches()) {
+                throw new FrameValidationException(String.format("%s 的元素必须是 snake_case 字符串", field));
+            }
+            values.add(element.asText());
+        }
+        return values;
     }
 
     static String requireSemver(JsonNode body, String field) {
@@ -134,10 +185,10 @@ final class JsonValidations {
         return values;
     }
 
-    /** 可选非空字符串数组（status.players 等，元素 min(1)）。缺失返回 null。 */
+    /** 可选非空字符串数组（status.players 等，元素 min(1)）。缺失返回 null；传 null 非法。 */
     static List<String> optionalNonEmptyStringArray(JsonNode body, String field) {
         JsonNode node = body.get(field);
-        if (node == null || node.isNull()) {
+        if (node == null) {
             return null;
         }
         if (!node.isArray()) {
@@ -153,10 +204,10 @@ final class JsonValidations {
         return values;
     }
 
-    /** 字符串数组（元素允许空串，command_result.output 用）。缺失返回 null。 */
+    /** 字符串数组（元素允许空串，command_result.output 用）。缺失返回 null；传 null 非法。 */
     static List<String> optionalStringArray(JsonNode body, String field) {
         JsonNode node = body.get(field);
-        if (node == null || node.isNull()) {
+        if (node == null) {
             return null;
         }
         if (!node.isArray()) {

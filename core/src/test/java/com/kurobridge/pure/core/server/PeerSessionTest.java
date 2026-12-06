@@ -49,15 +49,16 @@ class PeerSessionTest {
 
     private PeerSession established(Fakes.FakeConnection connection) {
         PeerSession session = newSession(connection, "");
-        session.onMessage(hello("0.4.0", "s3cret"));
+        session.onMessage(hello("1.0.0", "s3cret"));
         connection.clearSent();
         return session;
     }
 
     private static String hello(String protocolVersion, String token) {
+        String tokenPart = (token == null || token.isEmpty()) ? "" : ",\"token\":\"" + token + "\"";
         return "{\"header\":{\"type\":\"hello\",\"id\":\"" + HELLO_ID + "\"},\"body\":{\"peerId\":\"napuketto-01\","
                 + "\"platform\":\"stub\",\"version\":\"1.0.0\",\"protocolVersion\":\"" + protocolVersion
-                + "\",\"token\":\"" + token + "\",\"client\":\"stub/1.0\"}}";
+                + "\"" + tokenPart + ",\"client\":\"stub/1.0\"}}";
     }
 
     private static JsonNode json(String text) throws Exception {
@@ -71,7 +72,7 @@ class PeerSessionTest {
         Fakes.FakeConnection connection = new Fakes.FakeConnection();
         PeerSession session = newSession(connection, "s3cret");
 
-        session.onMessage(hello("0.4.0", "s3cret"));
+        session.onMessage(hello("1.0.0", "s3cret"));
 
         assertEquals(PeerSession.State.ESTABLISHED, session.state());
         assertEquals("napuketto-01", session.peerId());
@@ -91,11 +92,11 @@ class PeerSessionTest {
     }
 
     @Test
-    void 旧版本对端_主版本相同即握手成功_ack回服务端实际版本() throws Exception {
+    void 次版本不同对端_主版本相同即握手成功_ack回服务端实际版本() throws Exception {
         Fakes.FakeConnection connection = new Fakes.FakeConnection();
         PeerSession session = newSession(connection, "");
 
-        session.onMessage(hello("0.3.1", ""));
+        session.onMessage(hello("1.2.3", ""));
 
         assertEquals(PeerSession.State.ESTABLISHED, session.state());
         assertEquals(
@@ -104,7 +105,7 @@ class PeerSessionTest {
     }
 
     @Test
-    void 版本不匹配_hello_ack_error并close_1002_reason精确() throws Exception {
+    void 版本不匹配_hello_ack_error并close_1002_error与code精确() throws Exception {
         Fakes.FakeConnection connection = new Fakes.FakeConnection();
         PeerSession session = newSession(connection, "");
 
@@ -116,7 +117,8 @@ class PeerSessionTest {
         assertFalse(ack.path("body").path("ok").asBoolean());
         assertEquals(
                 "protocol version mismatch: peer=9.9.9",
-                ack.path("body").path("reason").asText());
+                ack.path("body").path("error").asText());
+        assertEquals("PROTOCOL_VERSION_MISMATCH", ack.path("body").path("code").asText());
         assertEquals(1002, connection.closedCode());
         assertEquals("protocol version mismatch: peer=9.9.9", connection.closedReason());
     }
@@ -137,11 +139,12 @@ class PeerSessionTest {
         PeerSession session = newSession(connection, "s3cret");
 
         session.onMessage("{\"header\":{\"type\":\"hello\",\"id\":\"" + HELLO_ID + "\"},\"body\":{\"peerId\":\"p\","
-                + "\"platform\":\"stub\",\"version\":\"0.0.1\",\"protocolVersion\":\"0.4.0\"}}");
+                + "\"platform\":\"stub\",\"version\":\"0.0.1\",\"protocolVersion\":\"1.0.0\"}}");
 
         JsonNode ack = json(connection.lastSent());
         assertFalse(ack.path("body").path("ok").asBoolean());
-        assertEquals("auth failed", ack.path("body").path("reason").asText());
+        assertEquals("auth failed", ack.path("body").path("error").asText());
+        assertEquals("AUTH_FAILED", ack.path("body").path("code").asText());
         assertEquals(1008, connection.closedCode());
         assertEquals("auth failed", connection.closedReason());
     }
@@ -151,7 +154,7 @@ class PeerSessionTest {
         Fakes.FakeConnection connection = new Fakes.FakeConnection();
         PeerSession session = newSession(connection, "s3cret");
 
-        session.onMessage(hello("0.4.0", "wrong"));
+        session.onMessage(hello("1.0.0", "wrong"));
 
         assertEquals(1008, connection.closedCode());
         assertEquals("auth failed", connection.closedReason());
@@ -163,14 +166,14 @@ class PeerSessionTest {
         PeerSession session = newSession(connection, "");
 
         session.onMessage("{\"header\":{\"type\":\"hello\",\"id\":\"" + HELLO_ID + "\"},\"body\":{\"peerId\":\"p\","
-                + "\"platform\":\"stub\",\"version\":\"0.0.1\",\"protocolVersion\":\"0.4.0\"}}");
+                + "\"platform\":\"stub\",\"version\":\"0.0.1\",\"protocolVersion\":\"1.0.0\"}}");
 
         assertEquals(PeerSession.State.ESTABLISHED, session.state());
         assertFalse(connection.wasClosed());
     }
 
     @Test
-    void 非法hello_不回执_等待超时close_1002_hello_timeout() {
+    void 非法hello_不回执_立即close_1002() {
         Fakes.FakeConnection connection = new Fakes.FakeConnection();
         PeerSession session = newSession(connection, "");
 
@@ -178,11 +181,8 @@ class PeerSessionTest {
                 + "\"platform\":\"stub\",\"version\":\"0.0.1\",\"protocolVersion\":\"abc\"}}");
 
         assertTrue(connection.sent().isEmpty());
-
-        scheduler.advance(10_000);
-
         assertEquals(1002, connection.closedCode());
-        assertEquals("hello timeout", connection.closedReason());
+        assertEquals("invalid hello", connection.closedReason());
     }
 
     @Test
@@ -202,7 +202,7 @@ class PeerSessionTest {
         Fakes.FakeConnection connection = new Fakes.FakeConnection();
         PeerSession session = established(connection);
 
-        session.onMessage(hello("0.4.0", ""));
+        session.onMessage(hello("1.0.0", ""));
 
         assertTrue(connection.sent().isEmpty());
         assertTrue(logger.warns().stream().anyMatch(line -> line.contains("重复 hello")));
@@ -305,6 +305,7 @@ class PeerSessionTest {
         assertEquals(PING_ID, reply.path("header").path("id").asText());
         assertFalse(reply.path("body").path("ok").asBoolean());
         assertEquals("unknown frame type", reply.path("body").path("error").asText());
+        assertEquals("UNKNOWN_FRAME_TYPE", reply.path("body").path("code").asText());
         assertFalse(connection.wasClosed());
     }
 
@@ -332,15 +333,14 @@ class PeerSessionTest {
     }
 
     @Test
-    void 未知帧容忍_握手前同样生效() throws Exception {
+    void 握手前未知帧_静默丢弃不回执() {
         Fakes.FakeConnection connection = new Fakes.FakeConnection();
         PeerSession session = newSession(connection, "");
 
         session.onMessage("{\"header\":{\"type\":\"stub_unknown\",\"id\":\"" + PING_ID + "\"},\"body\":{\"any\":1}}");
 
-        assertEquals(
-                "stub_unknown_result",
-                json(connection.lastSent()).path("header").path("type").asText());
+        assertTrue(connection.sent().isEmpty());
+        assertFalse(connection.wasClosed());
     }
 
     @Test
@@ -472,6 +472,7 @@ class PeerSessionTest {
         assertEquals("query_result", result.path("header").path("type").asText());
         assertEquals(QUERY_ID, result.path("header").path("id").asText());
         assertTrue(result.path("body").path("ok").asBoolean());
+        assertEquals("bindings", result.path("body").path("kind").asText());
         assertEquals("114514", result.path("body").path("data").get(0).asText());
         assertEquals("1919810", result.path("body").path("data").get(1).asText());
     }
@@ -487,6 +488,7 @@ class PeerSessionTest {
         JsonNode result = json(connection.lastSent());
         assertFalse(result.path("body").path("ok").asBoolean());
         assertEquals("no status yet", result.path("body").path("error").asText());
+        assertEquals("UNAVAILABLE", result.path("body").path("code").asText());
     }
 
     @Test
@@ -500,6 +502,7 @@ class PeerSessionTest {
 
         JsonNode result = json(connection.lastSent());
         assertTrue(result.path("body").path("ok").asBoolean());
+        assertEquals("status", result.path("body").path("kind").asText());
         assertEquals(20, result.path("body").path("data").path("tps").asDouble(), 0.0001);
         assertEquals(2, result.path("body").path("data").path("onlinePlayers").asLong());
         assertEquals(
@@ -520,26 +523,32 @@ class PeerSessionTest {
         JsonNode missing = json(connection.lastSent());
         assertFalse(missing.path("body").path("ok").asBoolean());
         assertEquals("no status yet", missing.path("body").path("error").asText());
+        assertEquals("UNAVAILABLE", missing.path("body").path("code").asText());
 
         hooks.setStatusSupplier(() -> Optional.of(new StatusBody(20.0, 2, 3600, List.of("Steve", "Alex"))));
         session.onMessage(
                 "{\"header\":{\"type\":\"query\",\"id\":\"" + QUERY_ID + "\"},\"body\":{\"kind\":\"players\"}}");
         JsonNode ok = json(connection.lastSent());
         assertTrue(ok.path("body").path("ok").asBoolean());
+        assertEquals("players", ok.path("body").path("kind").asText());
         assertEquals(2, ok.path("body").path("data").size());
         assertEquals("Steve", ok.path("body").path("data").get(0).asText());
         assertEquals("Alex", ok.path("body").path("data").get(1).asText());
     }
 
     @Test
-    void query校验失败_未知kind_丢弃不回执() {
+    void query校验失败_未知kind_回INVALID_PARAMS() throws Exception {
         Fakes.FakeConnection connection = new Fakes.FakeConnection();
         PeerSession session = established(connection);
 
         session.onMessage(
                 "{\"header\":{\"type\":\"query\",\"id\":\"" + QUERY_ID + "\"},\"body\":{\"kind\":\"mystery\"}}");
 
-        assertTrue(connection.sent().isEmpty());
+        JsonNode result = json(connection.lastSent());
+        assertEquals("query_result", result.path("header").path("type").asText());
+        assertEquals(QUERY_ID, result.path("header").path("id").asText());
+        assertFalse(result.path("body").path("ok").asBoolean());
+        assertEquals("INVALID_PARAMS", result.path("body").path("code").asText());
     }
 
     // ---- 生命周期 ----
@@ -602,7 +611,7 @@ class PeerSessionTest {
         session.start();
         session.onMessage(
                 "{\"header\":{\"type\":\"hello\",\"id\":\"" + HELLO_ID + "\"},"
-                        + "\"body\":{\"peerId\":\"p1\",\"platform\":\"koishi\",\"version\":\"1.0\",\"protocolVersion\":\"0.4.1\"}}");
+                        + "\"body\":{\"peerId\":\"p1\",\"platform\":\"koishi\",\"version\":\"1.0\",\"protocolVersion\":\"1.0.0\"}}");
         assertTrue(session.established());
 
         hooks.setCommandHandler(body -> CompletableFuture.completedFuture(CommandResultBody.success(List.of("ok"))));

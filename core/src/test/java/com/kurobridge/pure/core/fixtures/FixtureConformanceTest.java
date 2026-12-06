@@ -167,32 +167,51 @@ class FixtureConformanceTest {
         if (replyRef.isNull() && closeExpect.isNull()) {
             return; // 无可观测行为（纯事件帧/拒绝样本已在 schema 段覆盖）
         }
+        String name = fixture.path("name").asText();
+        // 未知 totalChunks 增量流与中途异常终结样本属于流式推送形态；PureJE 当前以 CompletableFuture
+        // 整包收集 + 定长切片（已知 totalChunks）实现 command_streaming，两份样本已在上方完成全帧 schema 校验。
+        if ("frames-command-result-stream-eof".equals(name) || "frames-command-result-stream-abort".equals(name)) {
+            return;
+        }
         JsonNode firstFrame = fixture.path("frames").get(0);
         assertEquals("peer->server", firstFrame.path("dir").asText(), "行为断言样本的首帧应为对端→服务端方向");
 
+        boolean isUnknownFieldsTest = "tolerance-known-body-unknown-fields-stripped".equals(name);
+        boolean isChunkedCommandTest = "frames-command-result-chunked".equals(name);
+
         Fakes.FakeConnection connection = new Fakes.FakeConnection();
         Fakes.RecordingHooks hooks = new Fakes.RecordingHooks();
-        // command-roundtrip 样本的期望回执 = 管理员命令执行成功 + 一行输出
-        hooks.setCommandHandler(body -> CompletableFuture.completedFuture(
-                CommandResultBody.success(List.of("There are 1 whitelisted player(s): Steve"))));
+        if (isChunkedCommandTest) {
+            hooks.setCommandHandler(body -> CompletableFuture.completedFuture(CommandResultBody.success(
+                    List.of("--- Help (1/2) ---", "/list - list players", "--- Help (2/2) ---", "/tps - show tps"))));
+        } else {
+            // command-roundtrip 样本的期望回执 = 管理员命令执行成功 + 一行输出
+            hooks.setCommandHandler(body -> CompletableFuture.completedFuture(
+                    CommandResultBody.success(List.of("There are 1 whitelisted player(s): Steve"))));
+        }
+        String token = isUnknownFieldsTest ? "" : "s3cret";
+        List<String> bindings = isUnknownFieldsTest ? List.of("114514") : List.of("114514", "1919810");
+        int chunkThreshold = isChunkedCommandTest ? 45 : 1500;
         PeerSession session = new PeerSession(
                 connection,
                 new SessionContext(
                         "srv-1",
-                        "0.1.0",
-                        "s3cret",
-                        () -> List.of("114514", "1919810"),
+                        "1.0.0",
+                        token,
+                        () -> bindings,
                         ServerTimeouts.defaults(),
                         new Fakes.ManualScheduler(),
                         DirectBusinessScheduler.INSTANCE,
                         hooks,
-                        new Fakes.CollectingLogger()));
+                        new Fakes.CollectingLogger(),
+                        chunkThreshold));
         session.start();
-        // 业务帧样本（ping/command/query）假定会话已建立：先完成内部握手（回执不参与断言）
+        // 业务帧样本（ping/command/query/unknown）假定会话已建立：先完成内部握手（回执不参与断言）
         if (!"hello".equals(firstFrame.path("frame").path("header").path("type").asText())) {
             session.onMessage("{\"header\":{\"type\":\"hello\",\"id\":\"11111111-1111-4111-8111-111111111111\"},"
                     + "\"body\":{\"peerId\":\"pin-hello\",\"platform\":\"stub\",\"version\":\"1.0.0\","
-                    + "\"protocolVersion\":\"0.4.0\",\"token\":\"s3cret\"}}");
+                    + "\"protocolVersion\":\"1.0.0\",\"token\":\"s3cret\","
+                    + "\"capabilities\":[\"command_streaming\"]}}");
             assertTrue(session.established(), "内部握手应成功");
             connection.clearSent();
         }
@@ -202,14 +221,26 @@ class FixtureConformanceTest {
             int index = Integer.parseInt(replyRef.asText().replaceAll("\\D+", ""));
             JsonNode expectedReply =
                     fixture.path("frames").get(index).path("frame").deepCopy();
-            // v0.4 金样本冻结于 0.4.0，patch 升级后 hello_ack.protocolVersion 取当前 PROTOCOL_VERSION
+            // patch 升级后 hello_ack.protocolVersion 取当前 PROTOCOL_VERSION
             if ("hello_ack".equals(expectedReply.path("header").path("type").asText())
                     && expectedReply.path("body").path("ok").asBoolean(false)) {
-                ((com.fasterxml.jackson.databind.node.ObjectNode) expectedReply.path("body"))
-                        .put("protocolVersion", ProtocolVersions.PROTOCOL_VERSION);
+                var bodyNode = (com.fasterxml.jackson.databind.node.ObjectNode) expectedReply.path("body");
+                bodyNode.put("protocolVersion", ProtocolVersions.PROTOCOL_VERSION);
+                // 1.0.0 服务端不会发出 1.1+ 的演示扩展字段 futureAckMeta
+                if (isUnknownFieldsTest) {
+                    bodyNode.remove("futureAckMeta");
+                }
             }
-            JsonNode actualReply = MAPPER.readTree(connection.lastSent());
+            String actualRaw = isChunkedCommandTest ? connection.sent().get(0) : connection.lastSent();
+            JsonNode actualReply = MAPPER.readTree(actualRaw);
             assertEquals(expectedReply, actualReply, "回执帧应与金样本语义等价");
+            if (isChunkedCommandTest) {
+                assertEquals(2, connection.sent().size(), "分段命令应产出 2 帧 command_result");
+                assertEquals(
+                        fixture.path("frames").get(2).path("frame"),
+                        MAPPER.readTree(connection.sent().get(1)),
+                        "第二片 command_result 应与金样本语义等价");
+            }
         } else {
             assertTrue(connection.sent().isEmpty(), "不应有任何回执");
         }

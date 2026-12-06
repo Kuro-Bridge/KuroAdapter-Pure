@@ -3,25 +3,40 @@ package com.kurobridge.pure.core.protocol.message;
 
 import java.util.Objects;
 
-/** 游戏聊天 body（channel/playerName/content 均非空；serverId/serverName 可选）。 */
+/** 游戏聊天 body（channel/playerName/content 均非空；playerUuid/serverId/serverName/timestamp 可选）。 */
 public final class GameChatBody {
 
     private final String channel;
     private final String playerName;
+    private final String playerUuid;
     private final String content;
     private final String serverId;
     private final String serverName;
+    private final Long timestamp;
 
     public GameChatBody(String channel, String playerName, String content) {
-        this(channel, playerName, content, null, null);
+        this(channel, playerName, null, content, null, null, null);
     }
 
     public GameChatBody(String channel, String playerName, String content, String serverId, String serverName) {
+        this(channel, playerName, null, content, serverId, serverName, null);
+    }
+
+    public GameChatBody(
+            String channel,
+            String playerName,
+            String playerUuid,
+            String content,
+            String serverId,
+            String serverName,
+            Long timestamp) {
         this.channel = channel;
         this.playerName = playerName;
+        this.playerUuid = playerUuid;
         this.content = content;
         this.serverId = serverId;
         this.serverName = serverName;
+        this.timestamp = timestamp;
     }
 
     public String channel() {
@@ -30,6 +45,10 @@ public final class GameChatBody {
 
     public String playerName() {
         return playerName;
+    }
+
+    public String playerUuid() {
+        return playerUuid;
     }
 
     public String content() {
@@ -44,6 +63,10 @@ public final class GameChatBody {
         return serverName;
     }
 
+    public Long timestamp() {
+        return timestamp;
+    }
+
     @Override
     public boolean equals(Object obj) {
         if (this == obj) {
@@ -55,19 +78,22 @@ public final class GameChatBody {
         GameChatBody other = (GameChatBody) obj;
         return Objects.equals(channel, other.channel)
                 && Objects.equals(playerName, other.playerName)
+                && Objects.equals(playerUuid, other.playerUuid)
                 && Objects.equals(content, other.content)
                 && Objects.equals(serverId, other.serverId)
-                && Objects.equals(serverName, other.serverName);
+                && Objects.equals(serverName, other.serverName)
+                && Objects.equals(timestamp, other.timestamp);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(channel, playerName, content, serverId, serverName);
+        return Objects.hash(channel, playerName, playerUuid, content, serverId, serverName, timestamp);
     }
 
     @Override
     public String toString() {
-        return "GameChatBody[channel=" + channel + ", playerName=" + playerName + ", content=" + content + ", serverId="
-                + serverId + ", serverName=" + serverName + "]";
+        return "GameChatBody[channel=" + channel + ", playerName=" + playerName + ", playerUuid=" + playerUuid
+                + ", content=" + content + ", serverId=" + serverId + ", serverName=" + serverName + ", timestamp="
+                + timestamp + "]";
     }
 }

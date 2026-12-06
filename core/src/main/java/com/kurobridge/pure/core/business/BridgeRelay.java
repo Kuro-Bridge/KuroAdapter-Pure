@@ -1,6 +1,7 @@
 // 通用业务 Relay：游戏事件按绑定频道 fan-out 出帧 + BusinessHooks 入站 + status 快照单一来源
 package com.kurobridge.pure.core.business;
 
+import com.kurobridge.pure.core.protocol.ErrorCodes;
 import com.kurobridge.pure.core.protocol.Frame;
 import com.kurobridge.pure.core.protocol.Frames;
 import com.kurobridge.pure.core.protocol.message.AdvancementBody;
@@ -346,7 +347,7 @@ public final class BridgeRelay implements BusinessHooks {
             logger.warn(String.format(
                     "未授权来源执行命令被拒绝：channel=%s userId=%s command=%s",
                     body.source().channel(), body.source().userId(), body.command()));
-            return CompletableFuture.completedFuture(CommandResultBody.failure("forbidden"));
+            return CompletableFuture.completedFuture(CommandResultBody.failure("forbidden", ErrorCodes.FORBIDDEN));
         }
         return commandExecutor.apply(body.command());
     }

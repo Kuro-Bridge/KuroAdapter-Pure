@@ -56,8 +56,9 @@ public final class InboundFrames {
                 JsonValidations.requireNonEmptyString(body, "platform"),
                 JsonValidations.requireNonEmptyString(body, "version"),
                 JsonValidations.requireSemver(body, "protocolVersion"),
-                JsonValidations.optionalString(body, "token"),
-                JsonValidations.optionalString(body, "client"));
+                JsonValidations.optionalNonEmptyString(body, "token"),
+                JsonValidations.optionalNonEmptyString(body, "client"),
+                JsonValidations.optionalCapabilities(body, "capabilities"));
     }
 
     public static long ping(Frame frame) {

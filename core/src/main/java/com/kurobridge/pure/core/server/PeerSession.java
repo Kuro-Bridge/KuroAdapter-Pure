@@ -1,6 +1,7 @@
 // 每连接握手状态机 + 两段式收帧分发 + 未知帧容忍（行为对齐主仓 bridge/core/src/server.ts）
 package com.kurobridge.pure.core.server;
 
+import com.kurobridge.pure.core.protocol.ErrorCodes;
 import com.kurobridge.pure.core.protocol.Frame;
 import com.kurobridge.pure.core.protocol.FrameCodec;
 import com.kurobridge.pure.core.protocol.FrameValidationException;
@@ -17,7 +18,10 @@ import com.kurobridge.pure.core.protocol.message.QueryResultBody;
 import com.kurobridge.pure.core.protocol.message.StatusBody;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 
 /**
@@ -53,6 +57,7 @@ public final class PeerSession {
     // 其余状态仍 WS 线程独占（见 docs/history/PAPER-WIRING-2026-09-18.md §1.1 逐字段分析）
     private volatile State state = State.AWAITING_HELLO;
     private String peerId;
+    private volatile Set<String> negotiatedCapabilities = Collections.emptySet();
 
     public PeerSession(WsConnection connection, SessionContext context) {
         this.connection = connection;
@@ -79,6 +84,10 @@ public final class PeerSession {
         return state == State.ESTABLISHED;
     }
 
+    public Set<String> negotiatedCapabilities() {
+        return negotiatedCapabilities;
+    }
+
     /** 文本帧入口（WS 线程调用）。任何入帧都重置空闲计时（含校验失败帧）。 */
     public void onMessage(String text) {
         idleTracker.onActivity();
@@ -91,20 +100,33 @@ public final class PeerSession {
         }
         String type = frame.type();
         if ("hello".equals(type)) {
+            if (established()) {
+                context.logger().warn(String.format("对端 %s 重复 hello，忽略", describePeer()));
+                return;
+            }
             try {
                 HelloBody body = InboundFrames.hello(frame);
                 handleHello(frame.id(), body);
                 return;
             } catch (FrameValidationException invalid) {
-                // 非法 hello 不回执：连接保持到 hello 超时（协议契约）
+                // 1.0.0 握手第 3 步：非法 hello 不回执 hello_ack，立即 close 1002
+                cancelHelloTimer();
+                idleTracker.cancel();
+                context.logger().warn(String.format("非法 hello 帧，立即关闭连接：%s", invalid.getMessage()));
+                connection.close(CLOSE_PROTOCOL_ERROR, "invalid hello");
+                return;
             }
-        } else if (!InboundFrames.KNOWN_TYPES.contains(type)) {
-            handleUnknownFrame(frame);
-            return;
-        } else if (!established()) {
+        }
+        if (!established()) {
+            // 1.0.0 握手第 3 步：握手完成前任何非 hello 帧（含未知帧）静默丢弃，不得回执 _result
             context.logger().warn(String.format("握手完成前收到 %s，丢弃", type));
             return;
-        } else if (handleEstablishedFrame(frame)) {
+        }
+        if (!InboundFrames.KNOWN_TYPES.contains(type)) {
+            handleUnknownFrame(frame);
+            return;
+        }
+        if (handleEstablishedFrame(frame)) {
             return;
         }
         context.logger().warn(String.format("对端 %s 帧校验失败，丢弃：%s", type, preview(text)));
@@ -150,14 +172,17 @@ public final class PeerSession {
             rejectHello(
                     id,
                     String.format("protocol version mismatch: peer=%s", body.protocolVersion()),
+                    ErrorCodes.PROTOCOL_VERSION_MISMATCH,
                     CLOSE_PROTOCOL_ERROR);
             return;
         }
         String token = context.token();
         if (!token.isEmpty() && !token.equals(body.token())) {
-            rejectHello(id, "auth failed", CLOSE_POLICY_VIOLATION);
+            rejectHello(id, "auth failed", ErrorCodes.AUTH_FAILED, CLOSE_POLICY_VIOLATION);
             return;
         }
+        List<String> negotiated = negotiateCapabilities(body.capabilities());
+        negotiatedCapabilities = Collections.unmodifiableSet(new LinkedHashSet<>(negotiated));
         state = State.ESTABLISHED;
         peerId = body.peerId();
         cancelHelloTimer();
@@ -166,23 +191,39 @@ public final class PeerSession {
                 context.serverId(),
                 context.serverVersion(),
                 Collections.unmodifiableList(
-                        new ArrayList<>(context.channelBindings().get())))));
+                        new ArrayList<>(context.channelBindings().get())),
+                negotiated)));
         String clientSuffix = body.client() == null ? "" : String.format("，client=%s", body.client());
         context.logger().info(String.format("对端 %s 握手成功（platform=%s%s）", body.peerId(), body.platform(), clientSuffix));
     }
 
-    private void rejectHello(String id, String reason, int closeCode) {
-        cancelHelloTimer();
-        idleTracker.cancel();
-        connection.send(FrameCodec.encode(Frames.helloAckError(id, reason)));
-        connection.close(closeCode, reason);
-        context.logger().warn(String.format("握手被拒：%s", reason));
+    private static List<String> negotiateCapabilities(List<String> clientCaps) {
+        if (clientCaps == null || clientCaps.isEmpty()) {
+            return Collections.emptyList();
+        }
+        Set<String> clientSet = new LinkedHashSet<>(clientCaps);
+        List<String> result = new ArrayList<>();
+        for (String serverCap : ProtocolVersions.SERVER_CAPABILITIES) {
+            if (clientSet.contains(serverCap)) {
+                result.add(serverCap);
+            }
+        }
+        return result;
     }
 
-    /** 已握手已知帧分发（ping/chat/command/query）；具体校验失败返回 false（调用方 warn 丢弃）。 */
+    private void rejectHello(String id, String error, String code, int closeCode) {
+        cancelHelloTimer();
+        idleTracker.cancel();
+        connection.send(FrameCodec.encode(Frames.helloAckError(id, error, code)));
+        connection.close(closeCode, error);
+        context.logger().warn(String.format("握手被拒：%s", error));
+    }
+
+    /** 已握手已知帧分发（ping/chat/command/query）；带合法 UUID id 的请求帧参数校验失败回 INVALID_PARAMS。 */
     private boolean handleEstablishedFrame(Frame frame) {
+        String type = frame.type();
         try {
-            switch (frame.type()) {
+            switch (type) {
                 case "ping":
                     long timestamp = InboundFrames.ping(frame);
                     connection.send(FrameCodec.encode(Frames.pong(frame.id(), timestamp)));
@@ -203,7 +244,12 @@ public final class PeerSession {
                     return false;
             }
         } catch (FrameValidationException invalid) {
-            return false; // 已知 type 但具体校验失败 → warn 丢弃不回执不断连
+            if (frame.id() != null && ("command".equals(type) || "query".equals(type))) {
+                context.logger().warn(String.format("对端 %s 请求参数校验失败，回执 INVALID_PARAMS：%s", type, invalid.getMessage()));
+                connection.send(FrameCodec.encode(Frames.invalidParamsResult(type, frame.id(), invalid.getMessage())));
+                return true;
+            }
+            return false; // 事件帧或缺 id 请求帧 → warn 丢弃不回执不断连
         }
     }
 
@@ -237,12 +283,12 @@ public final class PeerSession {
             future = context.hooks().onCommand(body);
         } catch (RuntimeException failure) {
             context.logger().error("command 处理抛出异常", failure);
-            sendCommandResult(id, CommandResultBody.failure(failure.getMessage()));
+            sendCommandResult(id, CommandResultBody.failure(failure.getMessage(), ErrorCodes.INTERNAL_ERROR));
             return;
         }
         if (future == null) {
             context.logger().warn("收到 command 帧但业务处理未注册，回执失败");
-            sendCommandResult(id, CommandResultBody.failure("command handler not available"));
+            sendCommandResult(id, CommandResultBody.failure("command handler not available", ErrorCodes.UNAVAILABLE));
             return;
         }
         future.whenComplete((result, failure) -> {
@@ -251,7 +297,7 @@ public final class PeerSession {
                 String reason = failure.getMessage() != null
                         ? failure.getMessage()
                         : failure.getClass().getSimpleName();
-                sendCommandResult(id, CommandResultBody.failure(reason));
+                sendCommandResult(id, CommandResultBody.failure(reason, ErrorCodes.INTERNAL_ERROR));
                 return;
             }
             sendCommandResult(id, result);
@@ -262,8 +308,10 @@ public final class PeerSession {
         if (!established() || !connection.isOpen()) {
             return;
         }
-        java.util.List<CommandResultBody> chunks =
-                CommandOutputChunker.chunkIfNeeded(body, context.commandChunkThreshold());
+        boolean allowStreaming = negotiatedCapabilities.contains(ProtocolVersions.CAPABILITY_COMMAND_STREAMING);
+        List<CommandResultBody> chunks = allowStreaming
+                ? CommandOutputChunker.chunkIfNeeded(body, context.commandChunkThreshold())
+                : Collections.singletonList(body);
         try {
             for (CommandResultBody chunk : chunks) {
                 connection.send(FrameCodec.encode(Frames.commandResult(id, chunk)));
@@ -279,8 +327,9 @@ public final class PeerSession {
         switch (kind) {
             case "status": {
                 Optional<StatusBody> snapshot = context.hooks().latestStatus();
-                QueryResultBody result = snapshot.map(status -> QueryResultBody.success(Frames.statusNode(status)))
-                        .orElseGet(() -> QueryResultBody.failure("no status yet"));
+                QueryResultBody result = snapshot.map(
+                                status -> QueryResultBody.success("status", Frames.statusSnapshotNode(status)))
+                        .orElseGet(() -> QueryResultBody.failure("no status yet", ErrorCodes.UNAVAILABLE));
                 connection.send(FrameCodec.encode(Frames.queryResult(id, result)));
                 break;
             }
@@ -288,13 +337,16 @@ public final class PeerSession {
                 connection.send(FrameCodec.encode(Frames.queryResult(
                         id,
                         QueryResultBody.success(
+                                "bindings",
                                 Frames.stringList(context.channelBindings().get())))));
                 break;
             case "players": {
                 Optional<StatusBody> snapshot = context.hooks().latestStatus();
-                QueryResultBody result = snapshot.map(status -> QueryResultBody.success(Frames.stringList(
-                                status.players() != null ? status.players() : Collections.emptyList())))
-                        .orElseGet(() -> QueryResultBody.failure("no status yet"));
+                QueryResultBody result = snapshot.map(status -> QueryResultBody.success(
+                                "players",
+                                Frames.stringList(
+                                        status.players() != null ? status.players() : Collections.emptyList())))
+                        .orElseGet(() -> QueryResultBody.failure("no status yet", ErrorCodes.UNAVAILABLE));
                 connection.send(FrameCodec.encode(Frames.queryResult(id, result)));
                 break;
             }

@@ -105,9 +105,9 @@ class CommandOutputChunkerTest {
                 20);
         PeerSession session = new PeerSession(conn, ctx);
         session.start();
-        session.onMessage(
-                "{\"header\":{\"type\":\"hello\",\"id\":\"" + HELLO_ID
-                        + "\"},\"body\":{\"peerId\":\"p1\",\"platform\":\"qq\",\"version\":\"1.0\",\"protocolVersion\":\"0.4.1\"}}");
+        session.onMessage("{\"header\":{\"type\":\"hello\",\"id\":\"" + HELLO_ID
+                + "\"},\"body\":{\"peerId\":\"p1\",\"platform\":\"qq\",\"version\":\"1.0\","
+                + "\"protocolVersion\":\"1.0.0\",\"capabilities\":[\"command_streaming\"]}}");
         conn.clearSent();
 
         session.onMessage("{\"header\":{\"type\":\"command\",\"id\":\"" + CMD_ID

@@ -29,19 +29,34 @@ public final class Frames {
     private Frames() {}
 
     public static Frame helloAckOk(String id, String serverId, String serverVersion, List<String> channelBindings) {
+        return helloAckOk(id, serverId, serverVersion, channelBindings, null);
+    }
+
+    public static Frame helloAckOk(
+            String id, String serverId, String serverVersion, List<String> channelBindings, List<String> capabilities) {
         ObjectNode body = Json.MAPPER.createObjectNode();
         body.put("ok", true);
         body.put("serverId", serverId);
         body.put("version", serverVersion);
         body.put("protocolVersion", ProtocolVersions.PROTOCOL_VERSION);
         body.set("channelBindings", stringArray(channelBindings));
+        if (capabilities != null && !capabilities.isEmpty()) {
+            body.set("capabilities", stringArray(capabilities));
+        }
         return new Frame("hello_ack", id, header("hello_ack", id), body);
     }
 
-    public static Frame helloAckError(String id, String reason) {
+    public static Frame helloAckError(String id, String error) {
+        return helloAckError(id, error, null);
+    }
+
+    public static Frame helloAckError(String id, String error, String code) {
         ObjectNode body = Json.MAPPER.createObjectNode();
         body.put("ok", false);
-        body.put("reason", reason);
+        body.put("error", error);
+        if (code != null && !code.isEmpty()) {
+            body.put("code", code);
+        }
         return new Frame("hello_ack", id, header("hello_ack", id), body);
     }
 
@@ -55,8 +70,9 @@ public final class Frames {
         ObjectNode body = Json.MAPPER.createObjectNode();
         body.put("channel", chat.channel());
         body.put("playerName", chat.playerName());
+        putOptionalString(body, "playerUuid", chat.playerUuid());
         body.put("content", chat.content());
-        putMultiServerFields(body, chat.serverId(), chat.serverName());
+        putEventEnvelope(body, chat.serverId(), chat.serverName(), chat.timestamp());
         return event("chat", body);
     }
 
@@ -64,7 +80,8 @@ public final class Frames {
         ObjectNode body = Json.MAPPER.createObjectNode();
         body.put("channel", join.channel());
         body.put("playerName", join.playerName());
-        putMultiServerFields(body, join.serverId(), join.serverName());
+        putOptionalString(body, "playerUuid", join.playerUuid());
+        putEventEnvelope(body, join.serverId(), join.serverName(), join.timestamp());
         return event("join", body);
     }
 
@@ -72,16 +89,18 @@ public final class Frames {
         ObjectNode body = Json.MAPPER.createObjectNode();
         body.put("channel", leave.channel());
         body.put("playerName", leave.playerName());
-        putMultiServerFields(body, leave.serverId(), leave.serverName());
+        putOptionalString(body, "playerUuid", leave.playerUuid());
+        putEventEnvelope(body, leave.serverId(), leave.serverName(), leave.timestamp());
         return event("leave", body);
     }
 
     public static Frame death(DeathBody death) {
         ObjectNode body = Json.MAPPER.createObjectNode();
         body.put("channel", death.channel());
-        body.put("player", death.player());
+        body.put("playerName", death.playerName());
+        putOptionalString(body, "playerUuid", death.playerUuid());
         body.put("message", death.message());
-        putMultiServerFields(body, death.serverId(), death.serverName());
+        putEventEnvelope(body, death.serverId(), death.serverName(), death.timestamp());
         return event("death", body);
     }
 
@@ -89,12 +108,11 @@ public final class Frames {
         ObjectNode body = Json.MAPPER.createObjectNode();
         body.put("channel", advancement.channel());
         body.put("playerName", advancement.playerName());
+        putOptionalString(body, "playerUuid", advancement.playerUuid());
         body.put("advancementKey", advancement.advancementKey());
         body.put("title", advancement.title());
-        if (advancement.frameType() != null && !advancement.frameType().isEmpty()) {
-            body.put("frameType", advancement.frameType());
-        }
-        putMultiServerFields(body, advancement.serverId(), advancement.serverName());
+        putOptionalString(body, "frameType", advancement.frameType());
+        putEventEnvelope(body, advancement.serverId(), advancement.serverName(), advancement.timestamp());
         return event("advancement", body);
     }
 
@@ -102,11 +120,10 @@ public final class Frames {
         ObjectNode body = Json.MAPPER.createObjectNode();
         body.put("channel", kick.channel());
         body.put("playerName", kick.playerName());
+        putOptionalString(body, "playerUuid", kick.playerUuid());
         body.put("reason", kick.reason());
-        if (kick.operator() != null && !kick.operator().isEmpty()) {
-            body.put("operator", kick.operator());
-        }
-        putMultiServerFields(body, kick.serverId(), kick.serverName());
+        putOptionalString(body, "operator", kick.operator());
+        putEventEnvelope(body, kick.serverId(), kick.serverName(), kick.timestamp());
         return event("kick", body);
     }
 
@@ -114,11 +131,10 @@ public final class Frames {
         ObjectNode body = Json.MAPPER.createObjectNode();
         body.put("channel", ban.channel());
         body.put("playerName", ban.playerName());
+        putOptionalString(body, "playerUuid", ban.playerUuid());
         body.put("reason", ban.reason());
-        if (ban.operator() != null && !ban.operator().isEmpty()) {
-            body.put("operator", ban.operator());
-        }
-        putMultiServerFields(body, ban.serverId(), ban.serverName());
+        putOptionalString(body, "operator", ban.operator());
+        putEventEnvelope(body, ban.serverId(), ban.serverName(), ban.timestamp());
         return event("ban", body);
     }
 
@@ -126,13 +142,9 @@ public final class Frames {
         ObjectNode body = Json.MAPPER.createObjectNode();
         body.put("channel", broadcast.channel());
         body.put("content", broadcast.content());
-        if (broadcast.source() != null && !broadcast.source().isEmpty()) {
-            body.put("source", broadcast.source());
-        }
-        if (broadcast.level() != null && !broadcast.level().isEmpty()) {
-            body.put("level", broadcast.level());
-        }
-        putMultiServerFields(body, broadcast.serverId(), broadcast.serverName());
+        putOptionalString(body, "source", broadcast.source());
+        putOptionalString(body, "level", broadcast.level());
+        putEventEnvelope(body, broadcast.serverId(), broadcast.serverName(), broadcast.timestamp());
         return event("broadcast", body);
     }
 
@@ -140,14 +152,17 @@ public final class Frames {
         ObjectNode body = Json.MAPPER.createObjectNode();
         body.put("channel", serverSwitch.channel());
         body.put("playerName", serverSwitch.playerName());
+        putOptionalString(body, "playerUuid", serverSwitch.playerUuid());
         body.put("fromServer", serverSwitch.fromServer());
         body.put("toServer", serverSwitch.toServer());
-        putMultiServerFields(body, serverSwitch.serverId(), serverSwitch.serverName());
+        putEventEnvelope(body, serverSwitch.serverId(), serverSwitch.serverName(), serverSwitch.timestamp());
         return event("server_switch", body);
     }
 
     public static Frame status(StatusBody status) {
-        return event("status", (ObjectNode) statusNode(status));
+        ObjectNode body = (ObjectNode) statusSnapshotNode(status);
+        putEventEnvelope(body, status.serverId(), status.serverName(), status.timestamp());
+        return event("status", body);
     }
 
     public static Frame serverStart(ServerLifecycleBody lifecycle) {
@@ -161,6 +176,7 @@ public final class Frames {
     public static Frame bindingsUpdated(BindingsUpdatedBody updated) {
         ObjectNode body = Json.MAPPER.createObjectNode();
         body.set("channelBindings", stringArray(updated.channelBindings()));
+        putEventEnvelope(body, updated.serverId(), updated.serverName(), updated.timestamp());
         return event("bindings_updated", body);
     }
 
@@ -182,6 +198,7 @@ public final class Frames {
             }
         } else {
             body.put("error", result.error());
+            putOptionalString(body, "code", result.code());
         }
         return new Frame("command_result", id, header("command_result", id), body);
     }
@@ -190,24 +207,37 @@ public final class Frames {
         ObjectNode body = Json.MAPPER.createObjectNode();
         body.put("ok", result.ok());
         if (result.ok()) {
+            body.put("kind", result.kind());
             body.set("data", result.data());
         } else {
             body.put("error", result.error());
+            putOptionalString(body, "code", result.code());
         }
         return new Frame("query_result", id, header("query_result", id), body);
     }
 
-    /** 未知请求帧的回执：同 id 的 `<type>_result` {ok:false, error:"unknown frame type"}。 */
+    /** 未知请求帧的回执：同 id 的 `<type>_result` {ok:false, error:"unknown frame type", code:"UNKNOWN_FRAME_TYPE"}。 */
     public static Frame unknownFrameResult(String type, String id) {
         ObjectNode body = Json.MAPPER.createObjectNode();
         body.put("ok", false);
         body.put("error", UNKNOWN_FRAME_TYPE);
+        body.put("code", ErrorCodes.UNKNOWN_FRAME_TYPE);
         String resultType = type + "_result";
         return new Frame(resultType, id, header(resultType, id), body);
     }
 
-    /** status 的 data 形状（query kind=status 与 status 事件同构）。 */
-    public static JsonNode statusNode(StatusBody status) {
+    /** 已知非 hello 请求帧参数校验失败回执：同 id 的 `<type>_result` {ok:false, error, code:"INVALID_PARAMS"}。 */
+    public static Frame invalidParamsResult(String type, String id, String error) {
+        ObjectNode body = Json.MAPPER.createObjectNode();
+        body.put("ok", false);
+        body.put("error", error != null && !error.isEmpty() ? error : "invalid params");
+        body.put("code", ErrorCodes.INVALID_PARAMS);
+        String resultType = type + "_result";
+        return new Frame(resultType, id, header(resultType, id), body);
+    }
+
+    /** status 快照节点（query_result kind=status 的 data 形状，不含事件信封字段）。 */
+    public static JsonNode statusSnapshotNode(StatusBody status) {
         ObjectNode node = Json.MAPPER.createObjectNode();
         node.set("tps", tpsNode(status.tps()));
         node.put("onlinePlayers", status.onlinePlayers());
@@ -215,27 +245,33 @@ public final class Frames {
         if (status.players() != null) {
             node.set("players", stringArray(status.players()));
         }
-        putMultiServerFields(node, status.serverId(), status.serverName());
         return node;
+    }
+
+    /** 兼容入口：等同 {@link #statusSnapshotNode(StatusBody)}。 */
+    public static JsonNode statusNode(StatusBody status) {
+        return statusSnapshotNode(status);
     }
 
     private static ObjectNode serverLifecycleNode(ServerLifecycleBody lifecycle) {
         ObjectNode body = Json.MAPPER.createObjectNode();
         if (lifecycle != null) {
-            putMultiServerFields(body, lifecycle.serverId(), lifecycle.serverName());
-            if (lifecycle.timestamp() != null) {
-                body.put("timestamp", lifecycle.timestamp());
-            }
+            putEventEnvelope(body, lifecycle.serverId(), lifecycle.serverName(), lifecycle.timestamp());
         }
         return body;
     }
 
-    private static void putMultiServerFields(ObjectNode body, String serverId, String serverName) {
-        if (serverId != null && !serverId.isEmpty()) {
-            body.put("serverId", serverId);
+    private static void putEventEnvelope(ObjectNode body, String serverId, String serverName, Long timestamp) {
+        putOptionalString(body, "serverId", serverId);
+        putOptionalString(body, "serverName", serverName);
+        if (timestamp != null) {
+            body.put("timestamp", timestamp);
         }
-        if (serverName != null && !serverName.isEmpty()) {
-            body.put("serverName", serverName);
+    }
+
+    private static void putOptionalString(ObjectNode body, String field, String value) {
+        if (value != null && !value.isEmpty()) {
+            body.put(field, value);
         }
     }
 

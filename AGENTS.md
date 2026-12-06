@@ -4,7 +4,7 @@
 
 ## 项目是什么
 
-KuroAdapter-Pure：KuroBridge 纯净线的**纯 Java Paper 插件**——kurobridge-ws v0.4.1 协议
+KuroAdapter-Pure：KuroBridge 纯净线的**纯 Java Paper 插件**——kurobridge-ws v1.0.0 协议
 的 WS 服务端。与主仓（KuroAdapter：Paper JAR + Node 子进程）协议行为一致，但零 Node、
 零子进程、零 IPC、零嵌入式胶水。
 
@@ -19,7 +19,7 @@ KuroAdapter-Pure：KuroBridge 纯净线的**纯 Java Paper 插件**——kurobri
    `bridge/core/src/server.ts`）与 `../KuroProtocol`（协议 SSOT + fixtures）只读；
    fixtures 拷贝进本仓测试资源消费并保持 PIN.md 记录。
 4. **协议契约 = KuroProtocol 仓** `docs/peer-guide.md` + `src/frame.ts` /
-   `src/messages/ws.ts` / `src/meta.ts`；一致性门禁 = `fixtures/v0.4/` 金样本
+   `src/messages/ws.ts` / `src/meta.ts`；一致性门禁 = `fixtures/v1.0/` 金样本
    （`core/src/test/resources/fixtures/`，PIN.md 记录来源与日期）。协议 bump 时：
    更新 `ProtocolVersions` 副本 → 重新拷贝 fixtures → 更新 PIN.md，三件事同批落地。
 5. **`:core` 零 Bukkit API**：协议层与业务骨架可独立 JUnit 测试；平台适配只出现在 `:paper`。
@@ -57,5 +57,5 @@ mise run fixtures     # 金样本机械刷新（需网络；显式任务不挂 b
 ```
 :core  com.kurobridge.pure.core     协议层（protocol/）+ 服务端（server/）+ 业务骨架（business/）
 :paper com.kurobridge.pure          插件主类 + 经典 plugin.yml（适配层；2026-10-25 起 ADR-038 universal 化：Java 8 字节码 + 经典注册/聊天双路径/序列化兼容链）
-core/src/test/resources/fixtures/   KuroProtocol 金样本 pin（v0.4，16 份）+ PIN.md
+core/src/test/resources/fixtures/   KuroProtocol 金样本 pin（v1.0，25 份）+ PIN.md
 ```

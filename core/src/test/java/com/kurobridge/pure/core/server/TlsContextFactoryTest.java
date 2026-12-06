@@ -172,7 +172,7 @@ class TlsContextFactoryTest {
             try {
                 client.send("{\"header\":{\"type\":\"hello\",\"id\":\"" + HELLO_ID + "\"},"
                         + "\"body\":{\"peerId\":\"tls-peer\",\"platform\":\"test\",\"version\":\"1.0\","
-                        + "\"protocolVersion\":\"0.4.1\"}}");
+                        + "\"protocolVersion\":\"1.0.0\"}}");
                 String reply = replyFuture.get(5, TimeUnit.SECONDS);
                 JsonNode node = MAPPER.readTree(reply);
                 assertEquals("hello_ack", node.get("header").get("type").asText());

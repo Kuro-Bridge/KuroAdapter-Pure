@@ -130,7 +130,7 @@ class PureWsServerTest {
 
         client.send("{\"header\":{\"type\":\"hello\",\"id\":\"" + HELLO_ID + "\"},"
                 + "\"body\":{\"peerId\":\"napuketto-01\",\"platform\":\"stub\",\"version\":\"1.0.0\","
-                + "\"protocolVersion\":\"0.4.0\"}}");
+                + "\"protocolVersion\":\"1.0.0\"}}");
 
         JsonNode ack = MAPPER.readTree(client.firstMessage.get(5, TimeUnit.SECONDS));
         assertEquals("hello_ack", ack.path("header").path("type").asText());
@@ -161,7 +161,7 @@ class PureWsServerTest {
         assertTrue(client.connectBlocking(5, TimeUnit.SECONDS));
         client.send("{\"header\":{\"type\":\"hello\",\"id\":\"" + HELLO_ID + "\"},"
                 + "\"body\":{\"peerId\":\"p\",\"platform\":\"stub\",\"version\":\"1.0.0\","
-                + "\"protocolVersion\":\"0.4.0\"}}");
+                + "\"protocolVersion\":\"1.0.0\"}}");
         client.firstMessage.get(5, TimeUnit.SECONDS);
         assertEquals(1, server.establishedCount());
 
@@ -180,7 +180,7 @@ class PureWsServerTest {
         assertTrue(handshakeClient.connectBlocking(5, TimeUnit.SECONDS));
         handshakeClient.send("{\"header\":{\"type\":\"hello\",\"id\":\"" + HELLO_ID + "\"},"
                 + "\"body\":{\"peerId\":\"" + peerId + "\",\"platform\":\"stub\",\"version\":\"1.0.0\","
-                + "\"protocolVersion\":\"0.4.0\"}}");
+                + "\"protocolVersion\":\"1.0.0\"}}");
         handshakeClient.firstMessage.get(5, TimeUnit.SECONDS); // hello_ack
         handshakeClient.messages.clear();
         return handshakeClient;
