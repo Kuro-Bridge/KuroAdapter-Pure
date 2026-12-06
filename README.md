@@ -42,6 +42,12 @@ mise run mods:build   # 独立构建 mods/（Fabric / NeoForge）
 
 ---
 
+## 状态
+
+![Alt](https://repobeats.axiom.co/api/embed/4931b3cd416694c2bcfc9ad6868b9ca4dd561198.svg "Repobeats analytics image")
+
+---
+
 ## English
 
 **KuroBridge PureJE** (`kuroadapter-pure`) is the pure-Java implementation of the `kurobridge-ws` server for Minecraft Java Edition — no Node.js, no subprocess, and no IPC. Wire compatibility with [KuroProtocol](https://github.com/Kuro-Bridge/Protocol) is enforced against its golden fixtures in `:core` conformance tests.
