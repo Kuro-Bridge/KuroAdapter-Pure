@@ -1,0 +1,12 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.kurobridge.pure.mod.neoforge.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "mixins": [
+    "ServerCommonPacketListenerImplMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 0
+  }
+}

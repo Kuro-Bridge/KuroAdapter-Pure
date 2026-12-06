@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.UUID;
 
 /**
  * 模组端跨版本反射/MethodHandle 兼容工具（无 MC 编译期依赖，可独立单测）。
@@ -120,6 +121,65 @@ public final class ReflectiveCompat {
             }
         }
         return "";
+    }
+
+    /**
+     * 兼容提取 Authlib {@code GameProfile} 或 MC 1.21.9+ {@code NameAndId} 的 UUID：
+     * 1.21.9+/26.x record {@code id()} 或 1.20.1~1.21.8 {@code getId()}。
+     */
+    public static UUID extractProfileUuid(Object profileOrNameAndId) {
+        if (profileOrNameAndId == null) {
+            return null;
+        }
+        Class<?> type = profileOrNameAndId.getClass();
+        for (String methodName : new String[] {"id", "getId"}) {
+            try {
+                Method method = type.getMethod(methodName);
+                Object value = method.invoke(profileOrNameAndId);
+                if (value instanceof UUID uuid) {
+                    return uuid;
+                }
+            } catch (NoSuchMethodException ignored) {
+                // 尝试下一个候选方法名
+            } catch (ReflectiveOperationException e) {
+                throw new IllegalStateException("读取 Profile/NameAndId UUID 失败", e);
+            }
+        }
+        return null;
+    }
+
+    /**
+     * 从 {@code StoredUserEntry}（如 {@code UserBanListEntry}）中提取关联用户的 UUID：
+     * 优先调用公开 {@code getUser()}（1.21.9+），否则读取顶层基类 {@code StoredUserEntry} 的唯一实例字段。
+     */
+    public static UUID extractStoredUserUuid(Object storedUserEntry) {
+        if (storedUserEntry == null) {
+            return null;
+        }
+        try {
+            Method getUser = storedUserEntry.getClass().getMethod("getUser");
+            return extractProfileUuid(getUser.invoke(storedUserEntry));
+        } catch (ReflectiveOperationException ignored) {
+            // 1.21.1-1.21.8 getUser() 为包私有或 Intermediary 混淆，回退读取顶层 StoredUserEntry 字段
+        }
+        Class<?> base = storedUserEntry.getClass();
+        while (base.getSuperclass() != null && base.getSuperclass() != Object.class) {
+            base = base.getSuperclass();
+        }
+        for (Field field : base.getDeclaredFields()) {
+            if (!Modifier.isStatic(field.getModifiers())) {
+                try {
+                    field.setAccessible(true);
+                    UUID uuid = extractProfileUuid(field.get(storedUserEntry));
+                    if (uuid != null) {
+                        return uuid;
+                    }
+                } catch (ReflectiveOperationException | RuntimeException ignored) {
+                    // 忽略不可访问字段
+                }
+            }
+        }
+        return null;
     }
 
     /**

@@ -39,6 +39,7 @@ public final class KuroBridgeVelocityPlugin {
     private final String pluginVersion;
 
     private BridgeRuntime runtime;
+    private VelocityWhitelistGateway whitelistGateway;
 
     @Inject
     public KuroBridgeVelocityPlugin(
@@ -55,6 +56,7 @@ public final class KuroBridgeVelocityPlugin {
 
         VelocityKbLogger kbLogger = new VelocityKbLogger(logger);
         VelocityCommandDispatcher commandDispatcher = new VelocityCommandDispatcher(proxy, logger);
+        VelocityWhitelistGateway gateway = new VelocityWhitelistGateway(proxy, commandDispatcher);
         BridgeRuntime bridgeRuntime = new BridgeRuntime(dataDirectory, pluginVersion, kbLogger);
 
         BridgeRelay relay;
@@ -63,7 +65,8 @@ public final class KuroBridgeVelocityPlugin {
                     new VelocityBusinessScheduler(this, proxy, logger),
                     this::broadcastFormatted,
                     commandDispatcher::execute,
-                    () -> VelocityEventListener.captureStatus(proxy));
+                    () -> VelocityEventListener.captureStatus(proxy),
+                    gateway);
         } catch (ConfigException invalid) {
             logger.error(invalid.getMessage(), invalid);
             return;
@@ -73,6 +76,7 @@ public final class KuroBridgeVelocityPlugin {
         }
 
         this.runtime = bridgeRuntime;
+        this.whitelistGateway = gateway;
         proxy.getEventManager().register(this, new VelocityEventListener(proxy, relay));
     }
 
@@ -82,6 +86,12 @@ public final class KuroBridgeVelocityPlugin {
             runtime.shutdown();
             runtime = null;
         }
+        whitelistGateway = null;
+    }
+
+    /** 代理端白名单网关（结构化调用位）。 */
+    public VelocityWhitelistGateway whitelistGateway() {
+        return whitelistGateway;
     }
 
     /** /kurobridge reload：委托给 {@link BridgeRuntime#reload}。 */
@@ -92,6 +102,17 @@ public final class KuroBridgeVelocityPlugin {
             return;
         }
         current.reload(feedback);
+    }
+
+    /** 受控的系统/插件广播桥接入口（自定义 source 与 level：info/warn/error）。 */
+    public boolean broadcastToPlatform(String message, String source, String level) {
+        BridgeRuntime current = runtime;
+        BridgeRelay currentRelay = current == null ? null : current.relay();
+        if (currentRelay == null || message == null || message.trim().isEmpty()) {
+            return false;
+        }
+        currentRelay.systemBroadcast(message.trim(), source, level);
+        return true;
     }
 
     private void registerKurobridgeCommand() {

@@ -42,7 +42,7 @@ mods/neoforge/*    com.kurobridge.pure.mod.*     NeoForge 模组端（独立 Com
 | `ConfigBindingStore` | `BindingStore` 配置驱动实现（SSOT = `channels`） | `replace` 变化即触发 `bindings_updated` 广播 |
 | `ForwardRules` | 双向开关、12 事件开关、踢出退服去重、关键词与正则过滤 | 已配置化并支持热重载 |
 | `AdminTable` | 全局黑名单、普通群友白名单、权限组与频道管理员规则判定 | 支持前缀 / 通配 `*` / `regex:`，可热重载 |
-| `WhitelistService` | 白名单自助绑定与审批队列（经 `WhitelistGateway` 落盘到 MC 原生白名单） | Bukkit/Paper 端由 `PaperWhitelistGateway` 接线 |
+| `WhitelistService` | 白名单自助绑定与审批队列（经 `WhitelistGateway` 落盘到 MC 原生白名单或代理白名单命令） | Bukkit/Paper（`PaperWhitelistGateway`）、Mod（`ModWhitelistGateway`）、Bungee/Velocity（探测 `/whitelist` 插件命令）均已接线 |
 
 ## 代码导航速查
 
@@ -55,7 +55,7 @@ core/src/main/java/com/kurobridge/pure/core/
 └── business/            BridgeRuntime、BridgeRelay、PureConfig/ConfigLoader/ConfigBootstrap/ConfigReloadReport、
                          ConfigBindingStore、ForwardRules、AdminTable、MessageFormatter、WhitelistService、TpsAlertMonitor
 plugins/bukkit/          KuroBridgePurePlugin、聊天双路径监听 + 进退服/死亡/进度监听、命令与执行管线、PaperWhitelistGateway
-plugins/bungee/          KuroBridgeBungeePlugin、代理端事件/命令/调度适配
-plugins/velocity/        KuroBridgeVelocityPlugin、代理端事件/命令/调度适配
-mods/                    Fabric / NeoForge 模组端（v1_21 / v26）
+plugins/bungee/          KuroBridgeBungeePlugin、代理端事件/命令/调度适配、BungeeWhitelistGateway
+plugins/velocity/        KuroBridgeVelocityPlugin、代理端事件/命令/调度适配、VelocityWhitelistGateway
+mods/                    Fabric（v1_20_21 / v26）与 NeoForge（v1_21 / v26）模组端、ModBridge、ModWhitelistGateway
 ```

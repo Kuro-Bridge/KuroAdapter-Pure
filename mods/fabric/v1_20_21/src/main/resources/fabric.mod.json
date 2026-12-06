@@ -12,6 +12,9 @@
       "com.kurobridge.pure.mod.fabric.KuroBridgeFabricMod"
     ]
   },
+  "mixins": [
+    "kurobridge-pure.mixins.json"
+  ],
   "depends": {
     "fabricloader": ">=0.15.0",
     "fabric-api": "*",

@@ -1,6 +1,6 @@
 # KuroBridge Pure 文档索引
 
-KuroBridge Pure(KuroBridge 纯净线,仓库名 KuroAdapter-Pure):纯 Java 实现的 `kurobridge-ws` v1.0.0 WS 服务端,Paper 插件形态。产品定位、快速开始与配置的用户面说明见根 [README](../README.md);工程红线与常用命令见 [AGENTS.md](../AGENTS.md)。本目录是开发者文档,按四个维度组织,`docs/` 根下仅此一份索引。
+KuroBridge Pure(KuroBridge 纯净线,仓库名 KuroAdapter-Pure):纯 Java 实现的 `kurobridge-ws` v1.0.0 WS 服务端,覆盖 Paper/Spigot/Folia、BungeeCord/Velocity 代理端与 Fabric/NeoForge 模组端。产品定位、快速开始与配置的用户面说明见根 [README](../README.md);工程红线与常用命令见 [AGENTS.md](../AGENTS.md)。本目录是开发者文档,按四个维度组织,`docs/` 根下仅此一份索引。
 
 ## 文档地图
 
@@ -9,7 +9,7 @@ KuroBridge Pure(KuroBridge 纯净线,仓库名 KuroAdapter-Pure):纯 Java 实现
 | **architecture/** —— 系统层 | |
 | [overview.md](architecture/overview.md) | 定位、模块划分与依赖方向、与全量线差异、业务扩展点、代码导航 |
 | [threading.md](architecture/threading.md) | 线程模型:WS 线程 / 定时器线程 / 业务主线程的归属与跨线程触达 |
-| [platform-events.md](architecture/platform-events.md) | 各平台（Paper / Spigot / Folia / Velocity / Bungee）事件支持矩阵、多服标识与降级说明 |
+| [platform-events.md](architecture/platform-events.md) | 各平台（Paper / Spigot / Folia / Fabric / NeoForge / Velocity / Bungee）事件支持矩阵、多服标识与降级说明 |
 | [limits.md](architecture/limits.md) | 已知边界、有意取舍、显式非目标(唯一清单) |
 | **protocol/** —— 协议规格 | |
 | [wire-format.md](protocol/wire-format.md) | 线上格式、两段式解析、出帧编码、协议版本与兼容策略、SSOT 同步义务 |

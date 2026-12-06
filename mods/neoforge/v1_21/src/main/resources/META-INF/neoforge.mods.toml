@@ -22,3 +22,6 @@ type = "required"
 versionRange = "[1.21.1,26.0)"
 ordering = "NONE"
 side = "BOTH"
+
+[[mixins]]
+config = "kurobridge_pure.mixins.json"

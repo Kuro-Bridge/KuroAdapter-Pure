@@ -9,6 +9,11 @@ tasks.named<JavaCompile>("compileJava") {
 dependencies {
     implementation(project(":core"))
     compileOnly(libs.bungeecord.api)
+
+    testImplementation(platform(libs.junit.bom))
+    testImplementation("org.junit.jupiter:junit-jupiter")
+    testImplementation(libs.bungeecord.api)
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
 tasks.processResources {

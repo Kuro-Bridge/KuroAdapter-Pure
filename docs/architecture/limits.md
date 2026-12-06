@@ -21,6 +21,7 @@
 | :--- | :--- | :--- |
 | `query status` 无快照兜底 | 全新起服且未配置实时采集器或尚未产生任何状态快照时，正确回 `{ok:false, error:"no status yet"}`；关闭 `liveQuery` 且事件稀疏时缓存可能滞后 | `PeerSession.answerQuery` + `BridgeRelay.latestStatus` |
 | `version` 命令仅捕获同步首行输出 | vanilla 命令回退 console 执行后，反馈经 log4j appender 收集；只收 `Server thread` 在 attach/detach 窗口内的日志，异步余量直落控制台、不进回执 | `VanillaFeedbackCapture`（仅 `Server thread` + 窗口）、`PaperCommandDispatcher` |
+| 代理端白名单与直踢边界 | BungeeCord / Velocity 无单服 `whitelist.json`：`WhitelistGateway` 动态探测代理端是否注册兼容 `/whitelist` 的插件命令，无则明确拒绝并指路后端或插件；代理直调 `disconnect` 不触发踢出事件，仍按 `leave` 上报 | `BungeeWhitelistGateway`、`VelocityWhitelistGateway`、`BungeeEventListener`、`VelocityEventListener` |
 | `PeerSession.helloTimer` 跨线程良性竞态 | 计时器句柄仅 WS 线程持有，但定时器回调在调度线程触发；`Cancellable.cancel` 幂等，竞争结果仅为多余的空操作，判定为良性既有边界 | `PeerSession` 定时器字段注释 |
 | 关停窗口任务丢弃 | 插件 disable 后业务回调调度必抛，处理为 warn + 丢弃；等待 command 回执的对端由其自身 10s 超时兜底，服务端无悬挂义务 | `BukkitBusinessScheduler.dispatch` |
 | PEM 私钥格式边界 | 原生 PEM 模式仅依赖 JDK 8 标准库，要求无加密 PKCS#8（`-----BEGIN PRIVATE KEY-----`）；传统 PKCS#1/SEC1 私钥在启动期 fail-fast 提示转换为 PKCS#8 或改用 PKCS12 证书库 | `TlsContextFactory.parsePkcs8PrivateKey` |
@@ -42,4 +43,4 @@
 
 ## 文档化时明确写“无”的项
 
-Jetty / Gson / Netty / BouncyCastle 依赖（JSON = Jackson，WS = Java-WebSocket，TLS = JDK `javax.net.ssl`）、`runtime` / `embedded` 配置段、`/kurobridge` 的 `reload` 以外子命令——以上均不存在于代码中，新增文档勿凭空补写。
+Jetty / Gson / Netty / BouncyCastle 依赖（JSON = Jackson，WS = Java-WebSocket，TLS = JDK `javax.net.ssl`）、`runtime` / `embedded` 配置段、`/kurobridge` 的 `reload` / `broadcast` 以外子命令——以上均不存在于代码中，新增文档勿凭空补写。

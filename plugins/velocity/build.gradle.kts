@@ -10,6 +10,11 @@ tasks.named<JavaCompile>("compileJava") {
 dependencies {
     implementation(project(":core"))
     compileOnly(libs.velocity.api)
+
+    testImplementation(platform(libs.junit.bom))
+    testImplementation("org.junit.jupiter:junit-jupiter")
+    testImplementation(libs.velocity.api)
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
 tasks.processResources {

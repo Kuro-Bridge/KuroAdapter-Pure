@@ -17,10 +17,10 @@
 ## 功能契约（对齐插件端）
 
 - **配置路径**：`<服务器根>/config/kurobridge-pure/config.jsonc`（存在旧版 `config.json` 时自动回退读取），复用 `:core` 配置引导、空 token fail-fast 与热重载 diff。
-- **生命周期**：`SERVER_STARTED` 拉起 `PureWsServer`，`SERVER_STOPPING` 优雅关闭（已握手对端 `close 1001`）。
-- **游戏 → 平台事件**：玩家聊天（仅玩家源）、玩家进/退服（附带 1 分钟滑动窗口 `TpsSampler` + 真实在线人数 + JVM uptime；退服按 UUID 剔除）、玩家死亡（剥离 `§` 色码，空消息兜空串）。
-- **平台 → 游戏**：绑定频道过滤后，主线程全服广播纯文本 `<sender> content`。
-- **命令链路**：群 `command` 帧经 `:core` 管理员表鉴权后在主线程以控制台身份执行并回传输出行；游戏内/控制台注册 `/kurobridge reload`（OP >= 2 或控制台，Fabric 软兼容 `fabric-permissions-api-v0`，NeoForge 兼容 `PermissionAPI`）。
+- **生命周期**：`SERVER_STARTED` 拉起 `PureWsServer`，`SERVER_STOPPING` 优雅关闭（已握手对端 `close 1001`）；接入周期 `status` 上报、`liveQuery` 实时查询与 `TpsAlertMonitor` 异常告警。
+- **游戏 → 平台事件**：玩家聊天（仅玩家源）、玩家进/退服（附带 1 分钟滑动窗口 `TpsSampler` + 真实在线人数 + 在线玩家名列表 + JVM uptime；退服按 UUID 剔除）、玩家死亡（剥离 `§` 色码，空消息兜空串）、玩家进度/成就（过滤 `recipes/*` 与非广播进度，含标题与 `frameType`）、玩家踢出/封禁（通过 `ServerCommonPacketListenerImpl` Mixin 识别 `UserBanList` 并配合 `suppressLeaveOnKick` 去重）。
+- **平台 → 游戏**：绑定频道过滤后，主线程全服广播纯文本；支持 `ModWhitelistGateway` 打通群内 `whitelist` 自助绑定与审批流。
+- **命令链路**：群 `command` 帧经 `:core` 管理员表鉴权后在主线程以控制台身份执行并回传输出行；游戏内/控制台注册 `/kurobridge reload` 与 `/kurobridge broadcast <公告内容>`（权限节点 `kurobridge.reload` / `kurobridge.broadcast` 或 OP >= 2 / 控制台，Fabric 软兼容 `fabric-permissions-api-v0`，NeoForge 兼容 `PermissionAPI`）。
 
 ## 构建命令
 

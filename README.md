@@ -22,7 +22,7 @@
 
 ## 开发
 
-- **工具链**：JDK 25（Java 8 字节码 target），通过 [mise](https://mise.jdx.dev/) 统一入口
+- **工具链**：JDK 25（`:core` 与 `:plugins:bukkit` 为 Java 8 字节码 target），通过 [mise](https://mise.jdx.dev/) 统一入口
 
 ```bash
 mise run build        # 编译 + spotlessCheck + 全部测试（= CI ./gradlew build）

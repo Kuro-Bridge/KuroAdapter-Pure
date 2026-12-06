@@ -20,6 +20,7 @@ import net.md_5.bungee.api.plugin.Plugin;
 public final class KuroBridgeBungeePlugin extends Plugin {
 
     private BridgeRuntime runtime;
+    private BungeeWhitelistGateway whitelistGateway;
 
     @Override
     public void onEnable() {
@@ -27,6 +28,7 @@ public final class KuroBridgeBungeePlugin extends Plugin {
 
         BungeeKbLogger logger = new BungeeKbLogger(getLogger());
         BungeeCommandDispatcher commandDispatcher = new BungeeCommandDispatcher(this);
+        BungeeWhitelistGateway gateway = new BungeeWhitelistGateway(this, commandDispatcher);
         BridgeRuntime bridgeRuntime =
                 new BridgeRuntime(getDataFolder().toPath(), getDescription().getVersion(), logger);
 
@@ -36,13 +38,15 @@ public final class KuroBridgeBungeePlugin extends Plugin {
                     new BungeeBusinessScheduler(this),
                     this::broadcastFormatted,
                     command -> CompletableFuture.completedFuture(commandDispatcher.execute(command)),
-                    () -> BungeeEventListener.captureStatus(this));
+                    () -> BungeeEventListener.captureStatus(this),
+                    gateway);
         } catch (ConfigException invalid) {
             getLogger().log(Level.SEVERE, invalid.getMessage(), invalid);
             throw invalid;
         }
 
         this.runtime = bridgeRuntime;
+        this.whitelistGateway = gateway;
         getProxy().getPluginManager().registerListener(this, new BungeeEventListener(this, relay));
     }
 
@@ -52,6 +56,12 @@ public final class KuroBridgeBungeePlugin extends Plugin {
             runtime.shutdown();
             runtime = null;
         }
+        whitelistGateway = null;
+    }
+
+    /** 代理端白名单网关（结构化调用位）。 */
+    public BungeeWhitelistGateway whitelistGateway() {
+        return whitelistGateway;
     }
 
     /** /kurobridge reload：委托给 {@link BridgeRuntime#reload}。 */
@@ -62,6 +72,17 @@ public final class KuroBridgeBungeePlugin extends Plugin {
             return;
         }
         current.reload(feedback);
+    }
+
+    /** 受控的系统/插件广播桥接入口（自定义 source 与 level：info/warn/error）。 */
+    public boolean broadcastToPlatform(String message, String source, String level) {
+        BridgeRuntime current = runtime;
+        BridgeRelay currentRelay = current == null ? null : current.relay();
+        if (currentRelay == null || message == null || message.trim().isEmpty()) {
+            return false;
+        }
+        currentRelay.systemBroadcast(message.trim(), source, level);
+        return true;
     }
 
     @SuppressWarnings("deprecation") // TextComponent.fromLegacyText：跨 BungeeCord/Waterfall 版本解析 § 颜色码与十六进制色

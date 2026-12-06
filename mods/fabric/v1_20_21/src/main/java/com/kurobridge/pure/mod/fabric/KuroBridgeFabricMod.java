@@ -5,6 +5,7 @@ import com.kurobridge.pure.core.server.KbLogger;
 import com.kurobridge.pure.mod.common.ModBridge;
 import com.kurobridge.pure.mod.common.ReflectiveCompat;
 import com.kurobridge.pure.mod.common.Slf4jKbLogger;
+import com.mojang.brigadier.arguments.StringArgumentType;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -34,9 +35,15 @@ public final class KuroBridgeFabricMod implements ModInitializer {
     public static final String MOD_ID = "kurobridge-pure";
 
     private static final KbLogger LOGGER = new Slf4jKbLogger(LoggerFactory.getLogger("KuroBridgePure"));
+    private static volatile ModBridge activeBridge;
 
     private final Map<UUID, String> pendingDeathMessages = new ConcurrentHashMap<>();
     private volatile ModBridge bridge;
+
+    /** 返回当前运行中的桥接实例（供 Mixin 调用；未启动或停止后为 {@code null}）。 */
+    public static ModBridge activeBridge() {
+        return activeBridge;
+    }
 
     @Override
     public void onInitialize() {
@@ -51,12 +58,14 @@ public final class KuroBridgeFabricMod implements ModInitializer {
             ModBridge nextBridge = new ModBridge(new FabricModPlatform(server, resolveModVersion(), LOGGER));
             nextBridge.start();
             this.bridge = nextBridge;
+            activeBridge = nextBridge;
         });
 
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
             pendingDeathMessages.clear();
             ModBridge current = this.bridge;
             this.bridge = null;
+            activeBridge = null;
             if (current != null) {
                 current.stop();
             }
@@ -81,7 +90,8 @@ public final class KuroBridgeFabricMod implements ModInitializer {
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
             ModBridge current = this.bridge;
             if (current != null && handler != null && handler.getPlayer() != null) {
-                current.onPlayerJoin(handler.getPlayer().getScoreboardName());
+                ServerPlayer player = handler.getPlayer();
+                current.onPlayerJoin(player.getScoreboardName(), player.getUUID());
             }
         });
 
@@ -125,21 +135,57 @@ public final class KuroBridgeFabricMod implements ModInitializer {
     private void registerCommands() {
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> {
             dispatcher.register(Commands.literal("kurobridge")
-                    .requires(KuroBridgeFabricMod::canReload)
+                    .requires(source -> canReload(source) || canBroadcast(source))
                     .executes(context -> {
                         context.getSource().sendSuccess(() -> Component.literal(ModBridge.COMMAND_USAGE), false);
                         return 1;
                     })
-                    .then(Commands.literal("reload").executes(context -> {
-                        CommandSourceStack source = context.getSource();
-                        ModBridge current = this.bridge;
-                        if (current == null) {
-                            source.sendSuccess(() -> Component.literal(ModBridge.NOT_RUNNING_MESSAGE), false);
-                            return 0;
-                        }
-                        current.reload(line -> source.sendSuccess(() -> Component.literal(line), false));
-                        return 1;
-                    })));
+                    .then(Commands.literal("reload")
+                            .requires(KuroBridgeFabricMod::canReload)
+                            .executes(context -> {
+                                CommandSourceStack source = context.getSource();
+                                ModBridge current = this.bridge;
+                                if (current == null) {
+                                    source.sendSuccess(() -> Component.literal(ModBridge.NOT_RUNNING_MESSAGE), false);
+                                    return 0;
+                                }
+                                current.reload(line -> source.sendSuccess(() -> Component.literal(line), false));
+                                return 1;
+                            }))
+                    .then(Commands.literal("broadcast")
+                            .requires(KuroBridgeFabricMod::canBroadcast)
+                            .executes(context -> {
+                                context.getSource()
+                                        .sendSuccess(() -> Component.literal(ModBridge.BROADCAST_USAGE), false);
+                                return 0;
+                            })
+                            .then(Commands.argument("message", StringArgumentType.greedyString())
+                                    .executes(context -> {
+                                        CommandSourceStack source = context.getSource();
+                                        String message = StringArgumentType.getString(context, "message")
+                                                .trim();
+                                        if (message.isEmpty()) {
+                                            source.sendSuccess(
+                                                    () -> Component.literal(ModBridge.BROADCAST_USAGE), false);
+                                            return 0;
+                                        }
+                                        ModBridge current = this.bridge;
+                                        if (current == null) {
+                                            source.sendSuccess(
+                                                    () -> Component.literal(ModBridge.BROADCAST_NOT_RUNNING_MESSAGE),
+                                                    false);
+                                            return 0;
+                                        }
+                                        if (current.broadcast(message, source.getTextName(), "info")) {
+                                            source.sendSuccess(
+                                                    () -> Component.literal(ModBridge.BROADCAST_SENT_MESSAGE), false);
+                                            return 1;
+                                        }
+                                        source.sendSuccess(
+                                                () -> Component.literal(ModBridge.BROADCAST_NOT_RUNNING_MESSAGE),
+                                                false);
+                                        return 0;
+                                    }))));
         });
     }
 
@@ -149,13 +195,34 @@ public final class KuroBridgeFabricMod implements ModInitializer {
         if (permissionApi.isPresent()) {
             return permissionApi.get();
         }
+        return hasOpLevel(source, ModBridge.RELOAD_OP_LEVEL);
+    }
+
+    private static boolean canBroadcast(CommandSourceStack source) {
+        Optional<Boolean> broadcastPerm = ReflectiveCompat.checkOptionalFabricPermission(
+                source, ModBridge.BROADCAST_PERMISSION, ModBridge.BROADCAST_OP_LEVEL);
+        if (broadcastPerm.isPresent() && broadcastPerm.get()) {
+            return true;
+        }
+        Optional<Boolean> reloadPerm = ReflectiveCompat.checkOptionalFabricPermission(
+                source, ModBridge.RELOAD_PERMISSION, ModBridge.RELOAD_OP_LEVEL);
+        if (reloadPerm.isPresent() && reloadPerm.get()) {
+            return true;
+        }
+        if (broadcastPerm.isPresent() || reloadPerm.isPresent()) {
+            return false;
+        }
+        return hasOpLevel(source, ModBridge.BROADCAST_OP_LEVEL);
+    }
+
+    private static boolean hasOpLevel(CommandSourceStack source, int level) {
         if (source.getEntity() == null) {
             return true;
         }
         try {
-            return source.hasPermission(ModBridge.RELOAD_OP_LEVEL);
+            return source.hasPermission(level);
         } catch (NoSuchMethodError removedIn12111) {
-            return ReflectiveCompat.hasPermissionLevelFallback(source, false, ModBridge.RELOAD_OP_LEVEL);
+            return ReflectiveCompat.hasPermissionLevelFallback(source, false, level);
         }
     }
 

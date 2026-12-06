@@ -9,7 +9,9 @@ import com.kurobridge.pure.mod.common.ModPlatform;
 import com.kurobridge.pure.mod.common.ReflectiveCompat;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import net.minecraft.commands.CommandSource;
@@ -65,6 +67,16 @@ final class NeoForgeModPlatform implements ModPlatform {
             ids.add(player.getUUID());
         }
         return ids;
+    }
+
+    @Override
+    public Map<UUID, String> onlinePlayers() {
+        List<ServerPlayer> players = server.getPlayerList().getPlayers();
+        Map<UUID, String> result = new LinkedHashMap<>(players.size());
+        for (ServerPlayer player : players) {
+            result.put(player.getUUID(), player.getScoreboardName());
+        }
+        return result;
     }
 
     @Override
