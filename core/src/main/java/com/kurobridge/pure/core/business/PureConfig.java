@@ -288,17 +288,29 @@ public final class PureConfig {
         }
     }
 
-    /** 转发策略配置：双向独立开关 + 事件类型开关 + 内容过滤（关键词黑名单 & 正则）。可热更。 */
+    /** 转发策略配置：双向独立开关 + 事件类型开关 + 踢出/封禁退服去重 + 内容过滤（关键词黑名单 & 正则）。可热更。 */
     public static final class ForwardConfig {
 
-        public static final List<String> SUPPORTED_EVENTS = Collections.unmodifiableList(
-                Arrays.asList("chat", "join", "leave", "death", "status", "server_start", "server_stop"));
+        public static final List<String> SUPPORTED_EVENTS = Collections.unmodifiableList(Arrays.asList(
+                "chat",
+                "join",
+                "leave",
+                "death",
+                "advancement",
+                "kick",
+                "ban",
+                "broadcast",
+                "server_switch",
+                "status",
+                "server_start",
+                "server_stop"));
 
         private final boolean gameToPlatform;
         private final boolean platformToGame;
         private final Map<String, Boolean> events;
         private final List<String> keywords;
         private final List<String> regexes;
+        private final boolean suppressLeaveOnKick;
 
         public ForwardConfig(
                 boolean gameToPlatform,
@@ -306,6 +318,16 @@ public final class PureConfig {
                 Map<String, Boolean> events,
                 List<String> keywords,
                 List<String> regexes) {
+            this(gameToPlatform, platformToGame, events, keywords, regexes, true);
+        }
+
+        public ForwardConfig(
+                boolean gameToPlatform,
+                boolean platformToGame,
+                Map<String, Boolean> events,
+                List<String> keywords,
+                List<String> regexes,
+                boolean suppressLeaveOnKick) {
             this.gameToPlatform = gameToPlatform;
             this.platformToGame = platformToGame;
             Map<String, Boolean> normalizedEvents = new LinkedHashMap<>();
@@ -319,11 +341,12 @@ public final class PureConfig {
                     : Collections.unmodifiableList(new ArrayList<>(keywords));
             this.regexes =
                     regexes == null ? Collections.emptyList() : Collections.unmodifiableList(new ArrayList<>(regexes));
+            this.suppressLeaveOnKick = suppressLeaveOnKick;
         }
 
         public static ForwardConfig defaults() {
             return new ForwardConfig(
-                    true, true, Collections.emptyMap(), Collections.emptyList(), Collections.emptyList());
+                    true, true, Collections.emptyMap(), Collections.emptyList(), Collections.emptyList(), true);
         }
 
         public boolean gameToPlatform() {
@@ -351,6 +374,11 @@ public final class PureConfig {
             return regexes;
         }
 
+        /** 玩家被踢出/封禁时是否抑制紧随其后的普通 leave 事件（默认 true）。 */
+        public boolean suppressLeaveOnKick() {
+            return suppressLeaveOnKick;
+        }
+
         @Override
         public boolean equals(Object obj) {
             if (this == obj) {
@@ -362,6 +390,7 @@ public final class PureConfig {
             ForwardConfig other = (ForwardConfig) obj;
             return gameToPlatform == other.gameToPlatform
                     && platformToGame == other.platformToGame
+                    && suppressLeaveOnKick == other.suppressLeaveOnKick
                     && Objects.equals(events, other.events)
                     && Objects.equals(keywords, other.keywords)
                     && Objects.equals(regexes, other.regexes);
@@ -369,31 +398,104 @@ public final class PureConfig {
 
         @Override
         public int hashCode() {
-            return Objects.hash(gameToPlatform, platformToGame, events, keywords, regexes);
+            return Objects.hash(gameToPlatform, platformToGame, events, keywords, regexes, suppressLeaveOnKick);
         }
 
         @Override
         public String toString() {
             return "ForwardConfig[gameToPlatform=" + gameToPlatform + ", platformToGame=" + platformToGame + ", events="
-                    + events + ", keywords=" + keywords + ", regexes=" + regexes + "]";
+                    + events + ", keywords=" + keywords + ", regexes=" + regexes + ", suppressLeaveOnKick="
+                    + suppressLeaveOnKick + "]";
         }
     }
 
-    /** 服务器状态上报配置：周期上报间隔（秒，0 = 关闭）与 query 实时采集开关。可热更。 */
+    /** TPS 异常告警配置（当 TPS 持续低于 threshold 达到 durationSeconds 后触发 broadcast 告警）。可热更。 */
+    public static final class TpsAlertConfig {
+
+        public static final double DEFAULT_THRESHOLD = 15.0;
+        public static final int DEFAULT_DURATION_SECONDS = 30;
+        public static final int DEFAULT_COOLDOWN_SECONDS = 300;
+
+        private final boolean enabled;
+        private final double threshold;
+        private final int durationSeconds;
+        private final int cooldownSeconds;
+
+        public TpsAlertConfig(boolean enabled, double threshold, int durationSeconds, int cooldownSeconds) {
+            this.enabled = enabled;
+            this.threshold = threshold;
+            this.durationSeconds = durationSeconds;
+            this.cooldownSeconds = cooldownSeconds;
+        }
+
+        public static TpsAlertConfig defaults() {
+            return new TpsAlertConfig(false, DEFAULT_THRESHOLD, DEFAULT_DURATION_SECONDS, DEFAULT_COOLDOWN_SECONDS);
+        }
+
+        public boolean enabled() {
+            return enabled;
+        }
+
+        public double threshold() {
+            return threshold;
+        }
+
+        public int durationSeconds() {
+            return durationSeconds;
+        }
+
+        public int cooldownSeconds() {
+            return cooldownSeconds;
+        }
+
+        @Override
+        public boolean equals(Object obj) {
+            if (this == obj) {
+                return true;
+            }
+            if (!(obj instanceof TpsAlertConfig)) {
+                return false;
+            }
+            TpsAlertConfig other = (TpsAlertConfig) obj;
+            return enabled == other.enabled
+                    && Double.doubleToLongBits(threshold) == Double.doubleToLongBits(other.threshold)
+                    && durationSeconds == other.durationSeconds
+                    && cooldownSeconds == other.cooldownSeconds;
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hash(enabled, threshold, durationSeconds, cooldownSeconds);
+        }
+
+        @Override
+        public String toString() {
+            return "TpsAlertConfig[enabled=" + enabled + ", threshold=" + threshold + ", durationSeconds="
+                    + durationSeconds + ", cooldownSeconds=" + cooldownSeconds + "]";
+        }
+    }
+
+    /** 服务器状态上报配置：周期上报间隔（秒，0 = 关闭）、query 实时采集开关与可选 TPS 异常告警。可热更。 */
     public static final class StatusConfig {
 
         public static final int DEFAULT_INTERVAL_SECONDS = 60;
 
         private final int intervalSeconds;
         private final boolean liveQuery;
+        private final TpsAlertConfig tpsAlert;
 
         public StatusConfig(int intervalSeconds, boolean liveQuery) {
+            this(intervalSeconds, liveQuery, TpsAlertConfig.defaults());
+        }
+
+        public StatusConfig(int intervalSeconds, boolean liveQuery, TpsAlertConfig tpsAlert) {
             this.intervalSeconds = intervalSeconds;
             this.liveQuery = liveQuery;
+            this.tpsAlert = tpsAlert == null ? TpsAlertConfig.defaults() : tpsAlert;
         }
 
         public static StatusConfig defaults() {
-            return new StatusConfig(DEFAULT_INTERVAL_SECONDS, true);
+            return new StatusConfig(DEFAULT_INTERVAL_SECONDS, true, TpsAlertConfig.defaults());
         }
 
         public int intervalSeconds() {
@@ -402,6 +504,10 @@ public final class PureConfig {
 
         public boolean liveQuery() {
             return liveQuery;
+        }
+
+        public TpsAlertConfig tpsAlert() {
+            return tpsAlert;
         }
 
         @Override
@@ -413,17 +519,20 @@ public final class PureConfig {
                 return false;
             }
             StatusConfig other = (StatusConfig) obj;
-            return intervalSeconds == other.intervalSeconds && liveQuery == other.liveQuery;
+            return intervalSeconds == other.intervalSeconds
+                    && liveQuery == other.liveQuery
+                    && Objects.equals(tpsAlert, other.tpsAlert);
         }
 
         @Override
         public int hashCode() {
-            return Objects.hash(intervalSeconds, liveQuery);
+            return Objects.hash(intervalSeconds, liveQuery, tpsAlert);
         }
 
         @Override
         public String toString() {
-            return "StatusConfig[intervalSeconds=" + intervalSeconds + ", liveQuery=" + liveQuery + "]";
+            return "StatusConfig[intervalSeconds=" + intervalSeconds + ", liveQuery=" + liveQuery + ", tpsAlert="
+                    + tpsAlert + "]";
         }
     }
 

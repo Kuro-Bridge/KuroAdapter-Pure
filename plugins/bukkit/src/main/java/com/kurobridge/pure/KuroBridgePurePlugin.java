@@ -5,6 +5,7 @@ import com.kurobridge.pure.core.business.BridgeRelay;
 import com.kurobridge.pure.core.business.BridgeRuntime;
 import com.kurobridge.pure.core.business.ConfigException;
 import com.kurobridge.pure.core.business.TpsSampler;
+import com.kurobridge.pure.paper.AdvancementListener;
 import com.kurobridge.pure.paper.Broadcasts;
 import com.kurobridge.pure.paper.BukkitBusinessScheduler;
 import com.kurobridge.pure.paper.ChatListener;
@@ -69,6 +70,9 @@ public final class KuroBridgePurePlugin extends JavaPlugin {
         }
         Bukkit.getPluginManager().registerEvents(new ConnectionListener(relay, fallbackTpsSampler), this);
         Bukkit.getPluginManager().registerEvents(new DeathListener(relay), this);
+        if (Compat.advancementEventPresent()) {
+            Bukkit.getPluginManager().registerEvents(new AdvancementListener(relay), this);
+        }
     }
 
     @Override
@@ -93,6 +97,22 @@ public final class KuroBridgePurePlugin extends JavaPlugin {
             return;
         }
         current.reload(sender::sendMessage);
+    }
+
+    /** 受控的系统/插件广播桥接入口：将非玩家公告经 {@code broadcast} 帧推送到绑定频道（受 ForwardRules 控制）。 */
+    public boolean broadcastToPlatform(String content) {
+        return broadcastToPlatform(content, "system", "info");
+    }
+
+    /** 受控的系统/插件广播桥接入口（自定义 source 与 level：info/warn/error）。 */
+    public boolean broadcastToPlatform(String content, String source, String level) {
+        BridgeRuntime current = runtime;
+        BridgeRelay currentRelay = current == null ? null : current.relay();
+        if (currentRelay == null || content == null || content.trim().isEmpty()) {
+            return false;
+        }
+        currentRelay.systemBroadcast(content.trim(), source, level);
+        return true;
     }
 
     /**

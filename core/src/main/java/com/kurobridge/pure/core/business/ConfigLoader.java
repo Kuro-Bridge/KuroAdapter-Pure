@@ -217,6 +217,8 @@ public final class ConfigLoader {
         }
         boolean gameToPlatform = parseOptionalBoolean(node.get("gameToPlatform"), "forward.gameToPlatform", true);
         boolean platformToGame = parseOptionalBoolean(node.get("platformToGame"), "forward.platformToGame", true);
+        boolean suppressLeaveOnKick =
+                parseOptionalBoolean(node.get("suppressLeaveOnKick"), "forward.suppressLeaveOnKick", true);
         Map<String, Boolean> events = parseForwardEvents(node.get("events"));
         List<String> keywords = Collections.emptyList();
         List<String> regexes = Collections.emptyList();
@@ -235,7 +237,8 @@ public final class ConfigLoader {
                 }
             }
         }
-        return new PureConfig.ForwardConfig(gameToPlatform, platformToGame, events, keywords, regexes);
+        return new PureConfig.ForwardConfig(
+                gameToPlatform, platformToGame, events, keywords, regexes, suppressLeaveOnKick);
     }
 
     private static Map<String, Boolean> parseForwardEvents(JsonNode node) {
@@ -281,7 +284,55 @@ public final class ConfigLoader {
             intervalSeconds = (int) intervalNode.longValue();
         }
         boolean liveQuery = parseOptionalBoolean(node.get("liveQuery"), "status.liveQuery", true);
-        return new PureConfig.StatusConfig(intervalSeconds, liveQuery);
+        PureConfig.TpsAlertConfig tpsAlert = parseTpsAlert(node.get("tpsAlert"));
+        return new PureConfig.StatusConfig(intervalSeconds, liveQuery, tpsAlert);
+    }
+
+    private static PureConfig.TpsAlertConfig parseTpsAlert(JsonNode node) {
+        if (node == null || node.isNull()) {
+            return PureConfig.TpsAlertConfig.defaults();
+        }
+        if (!node.isObject()) {
+            throw new ConfigException("status.tpsAlert 必须是对象");
+        }
+        boolean enabled = parseOptionalBoolean(node.get("enabled"), "status.tpsAlert.enabled", false);
+        double threshold = PureConfig.TpsAlertConfig.DEFAULT_THRESHOLD;
+        JsonNode thresholdNode = node.get("threshold");
+        if (thresholdNode != null && !thresholdNode.isNull()) {
+            if (!thresholdNode.isNumber()
+                    || Double.isNaN(thresholdNode.doubleValue())
+                    || Double.isInfinite(thresholdNode.doubleValue())
+                    || thresholdNode.doubleValue() <= 0.0
+                    || thresholdNode.doubleValue() > 20.0) {
+                throw new ConfigException("status.tpsAlert.threshold 必须是 (0, 20] 区间内的数值");
+            }
+            threshold = thresholdNode.doubleValue();
+        }
+        int durationSeconds = parseOptionalNonNegativeInt(
+                node.get("durationSeconds"),
+                "status.tpsAlert.durationSeconds",
+                PureConfig.TpsAlertConfig.DEFAULT_DURATION_SECONDS,
+                1);
+        int cooldownSeconds = parseOptionalNonNegativeInt(
+                node.get("cooldownSeconds"),
+                "status.tpsAlert.cooldownSeconds",
+                PureConfig.TpsAlertConfig.DEFAULT_COOLDOWN_SECONDS,
+                0);
+        return new PureConfig.TpsAlertConfig(enabled, threshold, durationSeconds, cooldownSeconds);
+    }
+
+    private static int parseOptionalNonNegativeInt(JsonNode node, String field, int defaultValue, int minValue) {
+        if (node == null || node.isNull()) {
+            return defaultValue;
+        }
+        boolean integral = node.isIntegralNumber()
+                || node.isFloatingPointNumber()
+                        && !Double.isInfinite(node.doubleValue())
+                        && node.doubleValue() == Math.rint(node.doubleValue());
+        if (!node.isNumber() || !integral || node.longValue() < minValue || node.longValue() > Integer.MAX_VALUE) {
+            throw new ConfigException(field + " 必须是 >=" + minValue + " 的整数");
+        }
+        return (int) node.longValue();
     }
 
     private static PureConfig.DisplayConfig parseDisplay(JsonNode node) {

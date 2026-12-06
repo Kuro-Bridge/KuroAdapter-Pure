@@ -2,15 +2,20 @@
 package com.kurobridge.pure.core.protocol;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.kurobridge.pure.core.protocol.message.AdvancementBody;
+import com.kurobridge.pure.core.protocol.message.BanBody;
 import com.kurobridge.pure.core.protocol.message.BindingsUpdatedBody;
+import com.kurobridge.pure.core.protocol.message.BroadcastBody;
 import com.kurobridge.pure.core.protocol.message.CommandResultBody;
 import com.kurobridge.pure.core.protocol.message.DeathBody;
 import com.kurobridge.pure.core.protocol.message.GameChatBody;
 import com.kurobridge.pure.core.protocol.message.HelloAckBody;
 import com.kurobridge.pure.core.protocol.message.JoinBody;
+import com.kurobridge.pure.core.protocol.message.KickBody;
 import com.kurobridge.pure.core.protocol.message.LeaveBody;
 import com.kurobridge.pure.core.protocol.message.QueryResultBody;
 import com.kurobridge.pure.core.protocol.message.ServerLifecycleBody;
+import com.kurobridge.pure.core.protocol.message.ServerSwitchBody;
 import com.kurobridge.pure.core.protocol.message.StatusBody;
 import java.util.Arrays;
 import java.util.Collections;
@@ -23,7 +28,7 @@ import java.util.Set;
  */
 public final class OutboundFrames {
 
-    /** 出帧已知 type 清单（含 server_start / server_stop）。 */
+    /** 出帧已知 type 清单。 */
     public static final Set<String> KNOWN_TYPES = Collections.unmodifiableSet(new LinkedHashSet<>(Arrays.asList(
             "hello_ack",
             "pong",
@@ -31,12 +36,23 @@ public final class OutboundFrames {
             "join",
             "leave",
             "death",
+            "advancement",
+            "kick",
+            "ban",
+            "broadcast",
+            "server_switch",
             "status",
             "server_start",
             "server_stop",
             "bindings_updated",
             "command_result",
             "query_result")));
+
+    private static final Set<String> ADVANCEMENT_FRAME_TYPES =
+            Collections.unmodifiableSet(new LinkedHashSet<>(Arrays.asList("task", "goal", "challenge")));
+
+    private static final Set<String> BROADCAST_LEVELS =
+            Collections.unmodifiableSet(new LinkedHashSet<>(Arrays.asList("info", "warn", "error")));
 
     private OutboundFrames() {}
 
@@ -60,6 +76,21 @@ public final class OutboundFrames {
                 break;
             case "death":
                 death(frame);
+                break;
+            case "advancement":
+                advancement(frame);
+                break;
+            case "kick":
+                kick(frame);
+                break;
+            case "ban":
+                ban(frame);
+                break;
+            case "broadcast":
+                broadcast(frame);
+                break;
+            case "server_switch":
+                serverSwitch(frame);
                 break;
             case "status":
                 status(frame);
@@ -112,7 +143,9 @@ public final class OutboundFrames {
         return new GameChatBody(
                 JsonValidations.requireNonEmptyString(body, "channel"),
                 JsonValidations.requireNonEmptyString(body, "playerName"),
-                JsonValidations.requireNonEmptyString(body, "content"));
+                JsonValidations.requireNonEmptyString(body, "content"),
+                JsonValidations.optionalNonEmptyString(body, "serverId"),
+                JsonValidations.optionalNonEmptyString(body, "serverName"));
     }
 
     public static JoinBody join(Frame frame) {
@@ -121,7 +154,9 @@ public final class OutboundFrames {
         JsonNode body = JsonValidations.requireObject(frame.body());
         return new JoinBody(
                 JsonValidations.requireNonEmptyString(body, "channel"),
-                JsonValidations.requireNonEmptyString(body, "playerName"));
+                JsonValidations.requireNonEmptyString(body, "playerName"),
+                JsonValidations.optionalNonEmptyString(body, "serverId"),
+                JsonValidations.optionalNonEmptyString(body, "serverName"));
     }
 
     public static LeaveBody leave(Frame frame) {
@@ -130,7 +165,9 @@ public final class OutboundFrames {
         JsonNode body = JsonValidations.requireObject(frame.body());
         return new LeaveBody(
                 JsonValidations.requireNonEmptyString(body, "channel"),
-                JsonValidations.requireNonEmptyString(body, "playerName"));
+                JsonValidations.requireNonEmptyString(body, "playerName"),
+                JsonValidations.optionalNonEmptyString(body, "serverId"),
+                JsonValidations.optionalNonEmptyString(body, "serverName"));
     }
 
     public static DeathBody death(Frame frame) {
@@ -140,7 +177,83 @@ public final class OutboundFrames {
         return new DeathBody(
                 JsonValidations.requireNonEmptyString(body, "channel"),
                 JsonValidations.requireNonEmptyString(body, "player"),
-                JsonValidations.requireString(body, "message"));
+                JsonValidations.requireString(body, "message"),
+                JsonValidations.optionalNonEmptyString(body, "serverId"),
+                JsonValidations.optionalNonEmptyString(body, "serverName"));
+    }
+
+    public static AdvancementBody advancement(Frame frame) {
+        requireType(frame, "advancement");
+        frame.requireEventHeader();
+        JsonNode body = JsonValidations.requireObject(frame.body());
+        String frameType = JsonValidations.optionalNonEmptyString(body, "frameType");
+        if (frameType != null && !ADVANCEMENT_FRAME_TYPES.contains(frameType)) {
+            throw new FrameValidationException("frameType 必须是 task / goal / challenge");
+        }
+        return new AdvancementBody(
+                JsonValidations.requireNonEmptyString(body, "channel"),
+                JsonValidations.requireNonEmptyString(body, "playerName"),
+                JsonValidations.requireNonEmptyString(body, "advancementKey"),
+                JsonValidations.requireNonEmptyString(body, "title"),
+                frameType,
+                JsonValidations.optionalNonEmptyString(body, "serverId"),
+                JsonValidations.optionalNonEmptyString(body, "serverName"));
+    }
+
+    public static KickBody kick(Frame frame) {
+        requireType(frame, "kick");
+        frame.requireEventHeader();
+        JsonNode body = JsonValidations.requireObject(frame.body());
+        return new KickBody(
+                JsonValidations.requireNonEmptyString(body, "channel"),
+                JsonValidations.requireNonEmptyString(body, "playerName"),
+                JsonValidations.requireString(body, "reason"),
+                JsonValidations.optionalNonEmptyString(body, "operator"),
+                JsonValidations.optionalNonEmptyString(body, "serverId"),
+                JsonValidations.optionalNonEmptyString(body, "serverName"));
+    }
+
+    public static BanBody ban(Frame frame) {
+        requireType(frame, "ban");
+        frame.requireEventHeader();
+        JsonNode body = JsonValidations.requireObject(frame.body());
+        return new BanBody(
+                JsonValidations.requireNonEmptyString(body, "channel"),
+                JsonValidations.requireNonEmptyString(body, "playerName"),
+                JsonValidations.requireString(body, "reason"),
+                JsonValidations.optionalNonEmptyString(body, "operator"),
+                JsonValidations.optionalNonEmptyString(body, "serverId"),
+                JsonValidations.optionalNonEmptyString(body, "serverName"));
+    }
+
+    public static BroadcastBody broadcast(Frame frame) {
+        requireType(frame, "broadcast");
+        frame.requireEventHeader();
+        JsonNode body = JsonValidations.requireObject(frame.body());
+        String level = JsonValidations.optionalNonEmptyString(body, "level");
+        if (level != null && !BROADCAST_LEVELS.contains(level)) {
+            throw new FrameValidationException("level 必须是 info / warn / error");
+        }
+        return new BroadcastBody(
+                JsonValidations.requireNonEmptyString(body, "channel"),
+                JsonValidations.requireNonEmptyString(body, "content"),
+                JsonValidations.optionalNonEmptyString(body, "source"),
+                level,
+                JsonValidations.optionalNonEmptyString(body, "serverId"),
+                JsonValidations.optionalNonEmptyString(body, "serverName"));
+    }
+
+    public static ServerSwitchBody serverSwitch(Frame frame) {
+        requireType(frame, "server_switch");
+        frame.requireEventHeader();
+        JsonNode body = JsonValidations.requireObject(frame.body());
+        return new ServerSwitchBody(
+                JsonValidations.requireNonEmptyString(body, "channel"),
+                JsonValidations.requireNonEmptyString(body, "playerName"),
+                JsonValidations.requireNonEmptyString(body, "fromServer"),
+                JsonValidations.requireNonEmptyString(body, "toServer"),
+                JsonValidations.optionalNonEmptyString(body, "serverId"),
+                JsonValidations.optionalNonEmptyString(body, "serverName"));
     }
 
     public static StatusBody status(Frame frame) {
@@ -151,7 +264,9 @@ public final class OutboundFrames {
                 JsonValidations.requireNonNegativeDouble(body, "tps"),
                 JsonValidations.requireNonNegativeLong(body, "onlinePlayers"),
                 JsonValidations.requireNonNegativeLong(body, "uptimeSeconds"),
-                JsonValidations.optionalNonEmptyStringArray(body, "players"));
+                JsonValidations.optionalNonEmptyStringArray(body, "players"),
+                JsonValidations.optionalNonEmptyString(body, "serverId"),
+                JsonValidations.optionalNonEmptyString(body, "serverName"));
     }
 
     public static ServerLifecycleBody serverStart(Frame frame) {
@@ -160,6 +275,7 @@ public final class OutboundFrames {
         JsonNode body = JsonValidations.requireObject(frame.body());
         return new ServerLifecycleBody(
                 JsonValidations.optionalNonEmptyString(body, "serverId"),
+                JsonValidations.optionalNonEmptyString(body, "serverName"),
                 JsonValidations.optionalNonNegativeLong(body, "timestamp"));
     }
 
@@ -169,6 +285,7 @@ public final class OutboundFrames {
         JsonNode body = JsonValidations.requireObject(frame.body());
         return new ServerLifecycleBody(
                 JsonValidations.optionalNonEmptyString(body, "serverId"),
+                JsonValidations.optionalNonEmptyString(body, "serverName"),
                 JsonValidations.optionalNonNegativeLong(body, "timestamp"));
     }
 

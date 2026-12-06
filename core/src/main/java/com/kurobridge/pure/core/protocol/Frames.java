@@ -4,14 +4,19 @@ package com.kurobridge.pure.core.protocol;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.kurobridge.pure.core.protocol.message.AdvancementBody;
+import com.kurobridge.pure.core.protocol.message.BanBody;
 import com.kurobridge.pure.core.protocol.message.BindingsUpdatedBody;
+import com.kurobridge.pure.core.protocol.message.BroadcastBody;
 import com.kurobridge.pure.core.protocol.message.CommandResultBody;
 import com.kurobridge.pure.core.protocol.message.DeathBody;
 import com.kurobridge.pure.core.protocol.message.GameChatBody;
 import com.kurobridge.pure.core.protocol.message.JoinBody;
+import com.kurobridge.pure.core.protocol.message.KickBody;
 import com.kurobridge.pure.core.protocol.message.LeaveBody;
 import com.kurobridge.pure.core.protocol.message.QueryResultBody;
 import com.kurobridge.pure.core.protocol.message.ServerLifecycleBody;
+import com.kurobridge.pure.core.protocol.message.ServerSwitchBody;
 import com.kurobridge.pure.core.protocol.message.StatusBody;
 import java.util.List;
 
@@ -51,6 +56,7 @@ public final class Frames {
         body.put("channel", chat.channel());
         body.put("playerName", chat.playerName());
         body.put("content", chat.content());
+        putMultiServerFields(body, chat.serverId(), chat.serverName());
         return event("chat", body);
     }
 
@@ -58,6 +64,7 @@ public final class Frames {
         ObjectNode body = Json.MAPPER.createObjectNode();
         body.put("channel", join.channel());
         body.put("playerName", join.playerName());
+        putMultiServerFields(body, join.serverId(), join.serverName());
         return event("join", body);
     }
 
@@ -65,6 +72,7 @@ public final class Frames {
         ObjectNode body = Json.MAPPER.createObjectNode();
         body.put("channel", leave.channel());
         body.put("playerName", leave.playerName());
+        putMultiServerFields(body, leave.serverId(), leave.serverName());
         return event("leave", body);
     }
 
@@ -73,7 +81,69 @@ public final class Frames {
         body.put("channel", death.channel());
         body.put("player", death.player());
         body.put("message", death.message());
+        putMultiServerFields(body, death.serverId(), death.serverName());
         return event("death", body);
+    }
+
+    public static Frame advancement(AdvancementBody advancement) {
+        ObjectNode body = Json.MAPPER.createObjectNode();
+        body.put("channel", advancement.channel());
+        body.put("playerName", advancement.playerName());
+        body.put("advancementKey", advancement.advancementKey());
+        body.put("title", advancement.title());
+        if (advancement.frameType() != null && !advancement.frameType().isEmpty()) {
+            body.put("frameType", advancement.frameType());
+        }
+        putMultiServerFields(body, advancement.serverId(), advancement.serverName());
+        return event("advancement", body);
+    }
+
+    public static Frame kick(KickBody kick) {
+        ObjectNode body = Json.MAPPER.createObjectNode();
+        body.put("channel", kick.channel());
+        body.put("playerName", kick.playerName());
+        body.put("reason", kick.reason());
+        if (kick.operator() != null && !kick.operator().isEmpty()) {
+            body.put("operator", kick.operator());
+        }
+        putMultiServerFields(body, kick.serverId(), kick.serverName());
+        return event("kick", body);
+    }
+
+    public static Frame ban(BanBody ban) {
+        ObjectNode body = Json.MAPPER.createObjectNode();
+        body.put("channel", ban.channel());
+        body.put("playerName", ban.playerName());
+        body.put("reason", ban.reason());
+        if (ban.operator() != null && !ban.operator().isEmpty()) {
+            body.put("operator", ban.operator());
+        }
+        putMultiServerFields(body, ban.serverId(), ban.serverName());
+        return event("ban", body);
+    }
+
+    public static Frame broadcast(BroadcastBody broadcast) {
+        ObjectNode body = Json.MAPPER.createObjectNode();
+        body.put("channel", broadcast.channel());
+        body.put("content", broadcast.content());
+        if (broadcast.source() != null && !broadcast.source().isEmpty()) {
+            body.put("source", broadcast.source());
+        }
+        if (broadcast.level() != null && !broadcast.level().isEmpty()) {
+            body.put("level", broadcast.level());
+        }
+        putMultiServerFields(body, broadcast.serverId(), broadcast.serverName());
+        return event("broadcast", body);
+    }
+
+    public static Frame serverSwitch(ServerSwitchBody serverSwitch) {
+        ObjectNode body = Json.MAPPER.createObjectNode();
+        body.put("channel", serverSwitch.channel());
+        body.put("playerName", serverSwitch.playerName());
+        body.put("fromServer", serverSwitch.fromServer());
+        body.put("toServer", serverSwitch.toServer());
+        putMultiServerFields(body, serverSwitch.serverId(), serverSwitch.serverName());
+        return event("server_switch", body);
     }
 
     public static Frame status(StatusBody status) {
@@ -136,20 +206,28 @@ public final class Frames {
         if (status.players() != null) {
             node.set("players", stringArray(status.players()));
         }
+        putMultiServerFields(node, status.serverId(), status.serverName());
         return node;
     }
 
     private static ObjectNode serverLifecycleNode(ServerLifecycleBody lifecycle) {
         ObjectNode body = Json.MAPPER.createObjectNode();
         if (lifecycle != null) {
-            if (lifecycle.serverId() != null) {
-                body.put("serverId", lifecycle.serverId());
-            }
+            putMultiServerFields(body, lifecycle.serverId(), lifecycle.serverName());
             if (lifecycle.timestamp() != null) {
                 body.put("timestamp", lifecycle.timestamp());
             }
         }
         return body;
+    }
+
+    private static void putMultiServerFields(ObjectNode body, String serverId, String serverName) {
+        if (serverId != null && !serverId.isEmpty()) {
+            body.put("serverId", serverId);
+        }
+        if (serverName != null && !serverName.isEmpty()) {
+            body.put("serverName", serverName);
+        }
     }
 
     /** 字符串数组节点（query kind=bindings 的 data 形状）。 */

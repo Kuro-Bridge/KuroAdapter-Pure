@@ -14,8 +14,7 @@ load: STARTUP
 commands:
     kurobridge:
         description: KuroBridge 互通桥管理
-        usage: /kurobridge reload
-        permission: kurobridge.reload
+        usage: /kurobridge <reload|broadcast>
 
 permissions:
     kurobridge.relay:
@@ -23,4 +22,7 @@ permissions:
         default: true
     kurobridge.reload:
         description: 重载 KuroBridgePure 配置（/kurobridge reload）
+        default: op
+    kurobridge.broadcast:
+        description: 发送受控系统广播到绑定频道（/kurobridge broadcast）
         default: op

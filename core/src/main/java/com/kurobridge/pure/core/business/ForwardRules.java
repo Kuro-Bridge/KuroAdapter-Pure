@@ -70,6 +70,11 @@ public interface ForwardRules {
         return shouldForward(Context.gameToPlatform(channel, "chat", null));
     }
 
+    /** 玩家被踢出/封禁时是否抑制紧随其后的普通 leave 事件（默认 true）。 */
+    default boolean suppressLeaveOnKick() {
+        return true;
+    }
+
     /** 由配置构建不可变转发规则（正则在构建期预编译）。 */
     static ForwardRules fromConfig(PureConfig.ForwardConfig config) {
         return new ConfiguredForwardRules(config == null ? PureConfig.ForwardConfig.defaults() : config);
@@ -124,6 +129,11 @@ public interface ForwardRules {
                 }
             }
             return true;
+        }
+
+        @Override
+        public boolean suppressLeaveOnKick() {
+            return config.suppressLeaveOnKick();
         }
     }
 }

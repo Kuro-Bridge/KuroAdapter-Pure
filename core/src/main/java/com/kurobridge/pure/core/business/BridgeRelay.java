@@ -3,15 +3,20 @@ package com.kurobridge.pure.core.business;
 
 import com.kurobridge.pure.core.protocol.Frame;
 import com.kurobridge.pure.core.protocol.Frames;
+import com.kurobridge.pure.core.protocol.message.AdvancementBody;
+import com.kurobridge.pure.core.protocol.message.BanBody;
 import com.kurobridge.pure.core.protocol.message.BindingsUpdatedBody;
+import com.kurobridge.pure.core.protocol.message.BroadcastBody;
 import com.kurobridge.pure.core.protocol.message.CommandBody;
 import com.kurobridge.pure.core.protocol.message.CommandResultBody;
 import com.kurobridge.pure.core.protocol.message.DeathBody;
 import com.kurobridge.pure.core.protocol.message.GameChatBody;
 import com.kurobridge.pure.core.protocol.message.JoinBody;
+import com.kurobridge.pure.core.protocol.message.KickBody;
 import com.kurobridge.pure.core.protocol.message.LeaveBody;
 import com.kurobridge.pure.core.protocol.message.PlatformChatBody;
 import com.kurobridge.pure.core.protocol.message.ServerLifecycleBody;
+import com.kurobridge.pure.core.protocol.message.ServerSwitchBody;
 import com.kurobridge.pure.core.protocol.message.StatusBody;
 import com.kurobridge.pure.core.server.BusinessHooks;
 import com.kurobridge.pure.core.server.KbLogger;
@@ -47,6 +52,7 @@ public final class BridgeRelay implements BusinessHooks {
     private final Function<String, CompletableFuture<CommandResultBody>> commandExecutor;
     private final KbLogger logger;
     private volatile PureWsServer server;
+    private volatile String serverId;
     private volatile StatusBody latestStatus;
     private volatile Supplier<StatusBody> statusCollector;
     private volatile boolean liveQueryEnabled = true;
@@ -102,34 +108,169 @@ public final class BridgeRelay implements BusinessHooks {
         this.liveQueryEnabled = liveQueryEnabled;
     }
 
+    /** 设置服务端实例标识（统一注入所有出站事件体，便于多服聚合与去重）。 */
+    public void setServerId(String serverId) {
+        this.serverId = serverId != null && !serverId.isEmpty() ? serverId : null;
+    }
+
+    /** 当前服务端实例标识（未配置时为 null）。 */
+    public String serverId() {
+        return serverId;
+    }
+
+    /** 当前转发规则是否要求踢出/封禁时抑制重复的 leave 事件。 */
+    public boolean suppressLeaveOnKick() {
+        return rules.suppressLeaveOnKick();
+    }
+
     // ---- 游戏→平台事件 fan-out ----
 
     /** 聊天（每绑定频道一帧 chat）。 */
     public void gameChat(String playerName, String content) {
-        fanout("chat", content, channel -> Frames.gameChat(new GameChatBody(channel, playerName, content)));
+        gameChat(playerName, content, null);
+    }
+
+    /** 聊天（附带代理端可选子服名 serverName）。 */
+    public void gameChat(String playerName, String content, String serverName) {
+        String currentServerId = this.serverId;
+        fanout(
+                "chat",
+                content,
+                channel ->
+                        Frames.gameChat(new GameChatBody(channel, playerName, content, currentServerId, serverName)));
     }
 
     /** 进服（每绑定频道一帧 join）。 */
     public void playerJoin(String playerName) {
-        fanout("join", null, channel -> Frames.join(new JoinBody(channel, playerName)));
+        playerJoin(playerName, null);
+    }
+
+    /** 进服（附带代理端可选子服名 serverName）。 */
+    public void playerJoin(String playerName, String serverName) {
+        String currentServerId = this.serverId;
+        fanout("join", null, channel -> Frames.join(new JoinBody(channel, playerName, currentServerId, serverName)));
     }
 
     /** 退服（每绑定频道一帧 leave）。 */
     public void playerLeave(String playerName) {
-        fanout("leave", null, channel -> Frames.leave(new LeaveBody(channel, playerName)));
+        playerLeave(playerName, null);
+    }
+
+    /** 退服（附带代理端可选子服名 serverName）。 */
+    public void playerLeave(String playerName, String serverName) {
+        String currentServerId = this.serverId;
+        fanout("leave", null, channel -> Frames.leave(new LeaveBody(channel, playerName, currentServerId, serverName)));
     }
 
     /** 死亡（每绑定频道一帧 death；代理端无死亡事件，不调用此方法）。 */
     public void playerDeath(String player, String message) {
-        fanout("death", message, channel -> Frames.death(new DeathBody(channel, player, message)));
+        playerDeath(player, message, null);
     }
 
-    /** status 单一入口：先落快照再按转发规则广播（缓存与推送同源）。 */
+    /** 死亡（附带可选子服名 serverName）。 */
+    public void playerDeath(String player, String message, String serverName) {
+        String currentServerId = this.serverId;
+        fanout(
+                "death",
+                message,
+                channel -> Frames.death(new DeathBody(channel, player, message, currentServerId, serverName)));
+    }
+
+    /** 玩家达成进度/成就（每绑定频道一帧 advancement）。 */
+    public void playerAdvancement(String playerName, String advancementKey, String title, String frameType) {
+        playerAdvancement(playerName, advancementKey, title, frameType, null);
+    }
+
+    /** 玩家达成进度/成就（附带可选子服名 serverName）。 */
+    public void playerAdvancement(
+            String playerName, String advancementKey, String title, String frameType, String serverName) {
+        String currentServerId = this.serverId;
+        fanout(
+                "advancement",
+                title,
+                channel -> Frames.advancement(new AdvancementBody(
+                        channel, playerName, advancementKey, title, frameType, currentServerId, serverName)));
+    }
+
+    /** 玩家被踢出（每绑定频道一帧 kick，与正常 leave 区分）。 */
+    public void playerKick(String playerName, String reason, String operator) {
+        playerKick(playerName, reason, operator, null);
+    }
+
+    /** 玩家被踢出（附带可选子服名 serverName）。 */
+    public void playerKick(String playerName, String reason, String operator, String serverName) {
+        String currentServerId = this.serverId;
+        fanout(
+                "kick",
+                reason,
+                channel ->
+                        Frames.kick(new KickBody(channel, playerName, reason, operator, currentServerId, serverName)));
+    }
+
+    /** 玩家被封禁（每绑定频道一帧 ban，与正常 leave 区分）。 */
+    public void playerBan(String playerName, String reason, String operator) {
+        playerBan(playerName, reason, operator, null);
+    }
+
+    /** 玩家被封禁（附带可选子服名 serverName）。 */
+    public void playerBan(String playerName, String reason, String operator, String serverName) {
+        String currentServerId = this.serverId;
+        fanout(
+                "ban",
+                reason,
+                channel -> Frames.ban(new BanBody(channel, playerName, reason, operator, currentServerId, serverName)));
+    }
+
+    /** 受控系统/插件广播（每绑定频道一帧 broadcast，受 ForwardRules broadcast 开关与内容过滤约束）。 */
+    public void systemBroadcast(String content) {
+        systemBroadcast(content, "system", "info", null);
+    }
+
+    /** 受控系统/插件广播（自定义 source 与 level：info/warn/error）。 */
+    public void systemBroadcast(String content, String source, String level) {
+        systemBroadcast(content, source, level, null);
+    }
+
+    /** 受控系统/插件广播（附带可选子服名 serverName）。 */
+    public void systemBroadcast(String content, String source, String level, String serverName) {
+        if (content == null || content.isEmpty()) {
+            return;
+        }
+        String currentServerId = this.serverId;
+        fanout(
+                "broadcast",
+                content,
+                channel -> Frames.broadcast(
+                        new BroadcastBody(channel, content, source, level, currentServerId, serverName)));
+    }
+
+    /** 代理端玩家跨服切换（每绑定频道一帧 server_switch）。 */
+    public void serverSwitch(String playerName, String fromServer, String toServer) {
+        if (playerName == null
+                || playerName.isEmpty()
+                || fromServer == null
+                || fromServer.isEmpty()
+                || toServer == null
+                || toServer.isEmpty()) {
+            return;
+        }
+        String currentServerId = this.serverId;
+        fanout(
+                "server_switch",
+                null,
+                channel -> Frames.serverSwitch(
+                        new ServerSwitchBody(channel, playerName, fromServer, toServer, currentServerId, toServer)));
+    }
+
+    /** status 单一入口：统一注入 serverId，先落快照再按转发规则广播（缓存与推送同源）。 */
     public void pushStatus(StatusBody snapshot) {
-        latestStatus = snapshot;
+        StatusBody enriched = snapshot == null ? null : snapshot.withServerIdIfAbsent(this.serverId);
+        latestStatus = enriched;
         PureWsServer current = server;
-        if (current != null && rules.shouldForward(ForwardRules.Context.gameToPlatform(null, "status", null))) {
-            current.broadcast(Frames.status(snapshot));
+        if (current != null
+                && enriched != null
+                && rules.shouldForward(ForwardRules.Context.gameToPlatform(null, "status", null))) {
+            current.broadcast(Frames.status(enriched));
         }
     }
 
@@ -222,8 +363,9 @@ public final class BridgeRelay implements BusinessHooks {
             try {
                 StatusBody fresh = collector.get();
                 if (fresh != null) {
-                    latestStatus = fresh;
-                    return Optional.of(fresh);
+                    StatusBody enriched = fresh.withServerIdIfAbsent(this.serverId);
+                    latestStatus = enriched;
+                    return Optional.of(enriched);
                 }
             } catch (RuntimeException failure) {
                 logger.warn("实时采集服务器状态失败，回退缓存快照：" + failure.getMessage());

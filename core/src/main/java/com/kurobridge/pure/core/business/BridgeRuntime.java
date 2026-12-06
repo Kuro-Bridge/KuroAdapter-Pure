@@ -35,6 +35,8 @@ import java.util.function.Supplier;
  */
 public final class BridgeRuntime {
 
+    private static final long TPS_ALERT_POLL_MILLIS = 5_000L;
+
     private final Path dataDir;
     private final String pluginVersion;
     private final KbLogger logger;
@@ -48,6 +50,8 @@ public final class BridgeRuntime {
     private volatile BusinessScheduler businessScheduler;
     private volatile Supplier<StatusBody> statusCollector;
     private volatile TimeoutScheduler.Cancellable statusReportTask;
+    private volatile TpsAlertMonitor tpsAlertMonitor;
+    private volatile TimeoutScheduler.Cancellable tpsAlertTask;
 
     public BridgeRuntime(Path dataDir, String pluginVersion, KbLogger logger) {
         this.dataDir = Objects.requireNonNull(dataDir, "dataDir");
@@ -104,12 +108,14 @@ public final class BridgeRuntime {
                 platformChatBroadcaster,
                 commandExecutor,
                 logger);
+        bridgeRelay.setServerId(loaded.serverId());
         bridgeRelay.replaceFormatter(MessageFormatter.fromConfig(loaded.display()));
         WhitelistService wlService = new WhitelistService(
                 whitelistGateway, loaded.whitelist(), dataDir.resolve("whitelist-bindings.json"), logger);
         bridgeRelay.setWhitelistService(wlService);
         bridgeRelay.setStatusCollector(statusCollector);
         bridgeRelay.setLiveQueryEnabled(loaded.status().liveQuery());
+        TpsAlertMonitor alertMonitor = new TpsAlertMonitor(loaded.status().tpsAlert());
 
         ExecutorTimeoutScheduler scheduler = new ExecutorTimeoutScheduler();
         SessionContext context = new SessionContext(
@@ -151,12 +157,14 @@ public final class BridgeRuntime {
         this.bindings = bindingStore;
         this.relay = bridgeRelay;
         this.whitelistService = wlService;
+        this.tpsAlertMonitor = alertMonitor;
         this.config = loaded;
 
         bridgeRelay.attach(wsServer);
         bindingStore.addChangeListener(bridgeRelay::bindingsUpdated);
         bridgeRelay.serverStart(loaded.serverId());
         reschedulePeriodicStatus(loaded.status().intervalSeconds());
+        rescheduleTpsAlert(loaded.status().tpsAlert());
 
         logger.info("就绪：serverId=" + loaded.serverId() + "，host=" + (host == null ? "全部接口" : host) + "，端口=" + actualPort
                 + (port == 0 ? "（动态分配）" : "") + "，绑定频道=" + loaded.channels() + "，鉴权=开启（非空 token）");
@@ -196,6 +204,11 @@ public final class BridgeRuntime {
         if (!next.status().equals(current.status())) {
             currentRelay.setLiveQueryEnabled(next.status().liveQuery());
             reschedulePeriodicStatus(next.status().intervalSeconds());
+            TpsAlertMonitor currentMonitor = this.tpsAlertMonitor;
+            if (currentMonitor != null) {
+                currentMonitor.updateConfig(next.status().tpsAlert());
+            }
+            rescheduleTpsAlert(next.status().tpsAlert());
         }
         if (!next.display().equals(current.display())) {
             currentRelay.replaceFormatter(MessageFormatter.fromConfig(next.display()));
@@ -220,9 +233,10 @@ public final class BridgeRuntime {
         feedback.accept("待重启（重启后生效）：" + joinOrNone(report.restartPending()));
     }
 
-    /** 优雅关闭：停止周期上报 → 广播 server_stop → 已握手对端 close 1001 并回收定时器。 */
+    /** 优雅关闭：停止周期上报与 TPS 监控 → 广播 server_stop → 已握手对端 close 1001 并回收定时器。 */
     public void shutdown() {
         cancelPeriodicStatus();
+        cancelTpsAlert();
         BridgeRelay currentRelay = relay;
         PureConfig currentConfig = config;
         if (currentRelay != null && currentConfig != null) {
@@ -247,6 +261,7 @@ public final class BridgeRuntime {
         bindings = null;
         relay = null;
         whitelistService = null;
+        tpsAlertMonitor = null;
         config = null;
     }
 
@@ -303,6 +318,48 @@ public final class BridgeRuntime {
     private void cancelPeriodicStatus() {
         TimeoutScheduler.Cancellable task = statusReportTask;
         statusReportTask = null;
+        if (task != null) {
+            task.cancel();
+        }
+    }
+
+    private void rescheduleTpsAlert(PureConfig.TpsAlertConfig alertConfig) {
+        cancelTpsAlert();
+        ExecutorTimeoutScheduler scheduler = timeoutScheduler;
+        BusinessScheduler bizScheduler = businessScheduler;
+        Supplier<StatusBody> collector = statusCollector;
+        BridgeRelay currentRelay = relay;
+        TpsAlertMonitor monitor = tpsAlertMonitor;
+        if (alertConfig == null
+                || !alertConfig.enabled()
+                || scheduler == null
+                || bizScheduler == null
+                || collector == null
+                || currentRelay == null
+                || monitor == null) {
+            return;
+        }
+        tpsAlertTask = scheduler.scheduleAtFixedRate(
+                TPS_ALERT_POLL_MILLIS,
+                TPS_ALERT_POLL_MILLIS,
+                () -> bizScheduler.dispatch(() -> {
+                    try {
+                        StatusBody snapshot = collector.get();
+                        if (snapshot != null) {
+                            String alert = monitor.check(snapshot.tps(), System.currentTimeMillis());
+                            if (alert != null) {
+                                currentRelay.systemBroadcast(alert, "tps_monitor", "warn");
+                            }
+                        }
+                    } catch (RuntimeException failure) {
+                        logger.warn("TPS 异常巡检失败：" + failure.getMessage());
+                    }
+                }));
+    }
+
+    private void cancelTpsAlert() {
+        TimeoutScheduler.Cancellable task = tpsAlertTask;
+        tpsAlertTask = null;
         if (task != null) {
             task.cancel();
         }

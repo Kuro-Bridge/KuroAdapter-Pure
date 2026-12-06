@@ -3,6 +3,7 @@ package com.kurobridge.pure.paper;
 import com.kurobridge.pure.core.business.TpsSampler;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.util.regex.Pattern;
 import org.bukkit.Bukkit;
 import org.bukkit.Server;
 import org.bukkit.plugin.Plugin;
@@ -32,9 +33,15 @@ public final class Compat {
 
     private static final boolean ADVENTURE_PRESENT = isPresent("net.kyori.adventure.text.Component");
 
+    private static final boolean ADVANCEMENT_EVENT_PRESENT =
+            isPresent("org.bukkit.event.player.PlayerAdvancementDoneEvent");
+
     private static final boolean FOLIA_SCHEDULER_PRESENT = hasMethod(Bukkit.class, "getGlobalRegionScheduler");
 
     private static final Method SERVER_GET_TPS = findMethod(Server.class, "getTPS");
+
+    /** legacy 颜色码 §X / §xX（大小写通吃）。 */
+    private static final Pattern LEGACY_COLOR = Pattern.compile("(?i)\u00a7[0-9A-FK-ORX]");
 
     /** 若运行期调用 Server.getTPS() 抛出 UnsupportedOperationException（如 Folia），置 true 永久降级。 */
     private static volatile boolean nativeTpsUnsupported;
@@ -47,6 +54,16 @@ public final class Compat {
 
     public static boolean adventurePresent() {
         return ADVENTURE_PRESENT;
+    }
+
+    /** 是否存在 Bukkit 进度完成事件（1.12+ 均存在，防御性探测）。 */
+    public static boolean advancementEventPresent() {
+        return ADVANCEMENT_EVENT_PRESENT;
+    }
+
+    /** 剥离 legacy § 颜色码（null 返回空串）。 */
+    public static String stripLegacyColors(String text) {
+        return text == null ? "" : LEGACY_COLOR.matcher(text).replaceAll("");
     }
 
     /** 是否存在 Folia 全局区域调度器（{@code Bukkit.getGlobalRegionScheduler()}）。 */

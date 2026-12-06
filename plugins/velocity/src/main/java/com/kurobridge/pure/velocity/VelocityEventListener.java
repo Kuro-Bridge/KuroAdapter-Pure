@@ -1,4 +1,4 @@
-// Velocity 3.x 事件桥接：玩家聊天 / 进服 / 退服 + status 快照（代理端无死亡事件）
+// Velocity 3.x 事件桥接：玩家聊天 / 进服 / 跨服切换 / 退服 + status 快照（代理端无死亡事件）
 package com.kurobridge.pure.velocity;
 
 import com.kurobridge.pure.core.business.BridgeRelay;
@@ -9,11 +9,14 @@ import com.velocitypowered.api.event.Subscribe;
 import com.velocitypowered.api.event.connection.DisconnectEvent;
 import com.velocitypowered.api.event.connection.PostLoginEvent;
 import com.velocitypowered.api.event.player.PlayerChatEvent;
+import com.velocitypowered.api.event.player.ServerConnectedEvent;
 import com.velocitypowered.api.proxy.Player;
 import com.velocitypowered.api.proxy.ProxyServer;
+import com.velocitypowered.api.proxy.server.RegisteredServer;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 final class VelocityEventListener {
@@ -35,13 +38,28 @@ final class VelocityEventListener {
         if (message == null || message.startsWith("/")) {
             return;
         }
-        relay.gameChat(event.getPlayer().getUsername(), message);
+        Player player = event.getPlayer();
+        relay.gameChat(player.getUsername(), message, currentServerName(player));
     }
 
     @Subscribe
     public void onPostLogin(PostLoginEvent event) {
-        relay.playerJoin(event.getPlayer().getUsername());
+        Player player = event.getPlayer();
+        relay.playerJoin(player.getUsername(), currentServerName(player));
         relay.pushStatus(statusSnapshot());
+    }
+
+    @Subscribe
+    public void onServerConnected(ServerConnectedEvent event) {
+        Optional<RegisteredServer> previous = event.getPreviousServer();
+        if (!previous.isPresent()) {
+            return;
+        }
+        String fromServer = previous.get().getServerInfo().getName();
+        String toServer = event.getServer().getServerInfo().getName();
+        if (fromServer != null && toServer != null && !fromServer.equals(toServer)) {
+            relay.serverSwitch(event.getPlayer().getUsername(), fromServer, toServer);
+        }
     }
 
     @Subscribe
@@ -49,8 +67,16 @@ final class VelocityEventListener {
         if (event.getLoginStatus() != DisconnectEvent.LoginStatus.SUCCESSFUL_LOGIN) {
             return;
         }
-        relay.playerLeave(event.getPlayer().getUsername());
-        relay.pushStatus(statusSnapshotAfterDisconnect(event.getPlayer().getUniqueId()));
+        Player player = event.getPlayer();
+        relay.playerLeave(player.getUsername(), currentServerName(player));
+        relay.pushStatus(statusSnapshotAfterDisconnect(player.getUniqueId()));
+    }
+
+    private static String currentServerName(Player player) {
+        return player.getCurrentServer()
+                .map(connection -> connection.getServerInfo().getName())
+                .filter(name -> name != null && !name.isEmpty())
+                .orElse(null);
     }
 
     static StatusBody captureStatus(ProxyServer proxy) {

@@ -3,19 +3,29 @@ package com.kurobridge.pure.core.protocol.message;
 
 import java.util.Objects;
 
-/** 服务器启停事件体：serverId 与 timestamp 均可选（null = 省略）。 */
+/** 服务器启停事件体：serverId、serverName 与 timestamp 均可选（null = 省略）。 */
 public final class ServerLifecycleBody {
 
     private final String serverId;
+    private final String serverName;
     private final Long timestamp;
 
     public ServerLifecycleBody(String serverId, Long timestamp) {
+        this(serverId, null, timestamp);
+    }
+
+    public ServerLifecycleBody(String serverId, String serverName, Long timestamp) {
         this.serverId = serverId;
+        this.serverName = serverName;
         this.timestamp = timestamp;
     }
 
     public String serverId() {
         return serverId;
+    }
+
+    public String serverName() {
+        return serverName;
     }
 
     public Long timestamp() {
@@ -31,16 +41,19 @@ public final class ServerLifecycleBody {
             return false;
         }
         ServerLifecycleBody other = (ServerLifecycleBody) obj;
-        return Objects.equals(serverId, other.serverId) && Objects.equals(timestamp, other.timestamp);
+        return Objects.equals(serverId, other.serverId)
+                && Objects.equals(serverName, other.serverName)
+                && Objects.equals(timestamp, other.timestamp);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(serverId, timestamp);
+        return Objects.hash(serverId, serverName, timestamp);
     }
 
     @Override
     public String toString() {
-        return "ServerLifecycleBody[serverId=" + serverId + ", timestamp=" + timestamp + "]";
+        return "ServerLifecycleBody[serverId=" + serverId + ", serverName=" + serverName + ", timestamp=" + timestamp
+                + "]";
     }
 }

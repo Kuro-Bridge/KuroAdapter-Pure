@@ -163,7 +163,9 @@ final class BridgeRuntimeTest {
             relay.onPlatformChat(
                     new com.kurobridge.pure.core.protocol.message.PlatformChatBody("100", "Alice", "badword"));
             assertEquals(List.of("<Alice> badword"), broadcasts);
-            assertEquals(java.util.Optional.of(initial), relay.latestStatus());
+            assertEquals(
+                    java.util.Optional.of(initial.withServerIdIfAbsent(PureConfig.DEFAULT_SERVER_ID)),
+                    relay.latestStatus());
 
             // Hot reload forward filter + status intervalSeconds
             Files.writeString(
