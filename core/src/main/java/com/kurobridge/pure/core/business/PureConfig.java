@@ -246,15 +246,171 @@ public final class PureConfig {
         }
     }
 
-    /** WS 监听段：host null = 全部接口；port null = 动态端口（只配 host 合法）。 */
+    /**
+     * WS TLS 配置段（可选，缺省 disabled）：
+     *
+     * <ul>
+     *   <li>Keystore 模式：{@code keystorePath} + {@code keystorePassword}（可选 {@code keyPassword} / {@code keystoreType}，默认 PKCS12）；
+     *   <li>PEM 模式：{@code certPath}（X.509 PEM 证书链）+ {@code keyPath}（PKCS#8 PEM 私钥）。
+     * </ul>
+     */
+    public static final class WsTlsConfig {
+
+        public static final String DEFAULT_KEYSTORE_TYPE = "PKCS12";
+
+        private final boolean enabled;
+        private final String keystorePath;
+        private final String keystorePassword;
+        private final String keyPassword;
+        private final String keystoreType;
+        private final String certPath;
+        private final String keyPath;
+
+        public WsTlsConfig(
+                boolean enabled,
+                String keystorePath,
+                String keystorePassword,
+                String keyPassword,
+                String keystoreType,
+                String certPath,
+                String keyPath) {
+            this.enabled = enabled;
+            this.keystorePath = keystorePath;
+            this.keystorePassword = keystorePassword;
+            this.keyPassword = keyPassword;
+            this.keystoreType = keystoreType == null || keystoreType.isEmpty() ? DEFAULT_KEYSTORE_TYPE : keystoreType;
+            this.certPath = certPath;
+            this.keyPath = keyPath;
+        }
+
+        public static WsTlsConfig defaults() {
+            return new WsTlsConfig(false, null, null, null, DEFAULT_KEYSTORE_TYPE, null, null);
+        }
+
+        public static WsTlsConfig keystore(
+                String keystorePath, String keystorePassword, String keyPassword, String keystoreType) {
+            return new WsTlsConfig(true, keystorePath, keystorePassword, keyPassword, keystoreType, null, null);
+        }
+
+        public static WsTlsConfig pem(String certPath, String keyPath) {
+            return new WsTlsConfig(true, null, null, null, DEFAULT_KEYSTORE_TYPE, certPath, keyPath);
+        }
+
+        public boolean enabled() {
+            return enabled;
+        }
+
+        public String keystorePath() {
+            return keystorePath;
+        }
+
+        public String keystorePassword() {
+            return keystorePassword;
+        }
+
+        public String keyPassword() {
+            return keyPassword;
+        }
+
+        public String keystoreType() {
+            return keystoreType;
+        }
+
+        public String certPath() {
+            return certPath;
+        }
+
+        public String keyPath() {
+            return keyPath;
+        }
+
+        public boolean isPemMode() {
+            return certPath != null && !certPath.isEmpty();
+        }
+
+        @Override
+        public boolean equals(Object obj) {
+            if (this == obj) {
+                return true;
+            }
+            if (!(obj instanceof WsTlsConfig)) {
+                return false;
+            }
+            WsTlsConfig other = (WsTlsConfig) obj;
+            return enabled == other.enabled
+                    && Objects.equals(keystorePath, other.keystorePath)
+                    && Objects.equals(keystorePassword, other.keystorePassword)
+                    && Objects.equals(keyPassword, other.keyPassword)
+                    && Objects.equals(keystoreType, other.keystoreType)
+                    && Objects.equals(certPath, other.certPath)
+                    && Objects.equals(keyPath, other.keyPath);
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hash(enabled, keystorePath, keystorePassword, keyPassword, keystoreType, certPath, keyPath);
+        }
+
+        @Override
+        public String toString() {
+            return "WsTlsConfig[enabled=" + enabled + ", keystorePath=" + keystorePath + ", keystoreType="
+                    + keystoreType + ", certPath=" + certPath + ", keyPath=" + keyPath + "]";
+        }
+    }
+
+    /**
+     * WS 监听段：host null = 全部接口；port null = 动态端口（只配 host 合法）；
+     * tls 默认关闭（明文 ws://）；maxFrameSize 默认 1 MiB；connectionLostTimeoutSeconds 默认 60s（0 = 关闭库级 ping/pong）；
+     * commandChunkThreshold 默认 1500 字符（0 = 关闭分段回传）。
+     */
     public static final class WsListen {
+
+        /** 默认最大帧大小（1 MiB），防止超大帧内存冲击。 */
+        public static final int DEFAULT_MAX_FRAME_SIZE = 1024 * 1024;
+
+        /** 允许配置的最小帧上限（1 KiB），防止误配导致正常握手帧无法通过。 */
+        public static final int MIN_MAX_FRAME_SIZE = 1024;
+
+        /** 默认库级 ping/pong 保活检测超时（秒；0 = 关闭，与应用层 30s 空闲超时互补）。 */
+        public static final int DEFAULT_CONNECTION_LOST_TIMEOUT_SECONDS = 60;
+
+        /** 默认长命令输出自动分段字符阈值（0 = 关闭分段，单帧直发）。 */
+        public static final int DEFAULT_COMMAND_CHUNK_THRESHOLD = 1500;
 
         private final String host;
         private final Integer port;
+        private final WsTlsConfig tls;
+        private final int maxFrameSize;
+        private final int connectionLostTimeoutSeconds;
+        private final int commandChunkThreshold;
 
         public WsListen(String host, Integer port) {
+            this(
+                    host,
+                    port,
+                    WsTlsConfig.defaults(),
+                    DEFAULT_MAX_FRAME_SIZE,
+                    DEFAULT_CONNECTION_LOST_TIMEOUT_SECONDS,
+                    DEFAULT_COMMAND_CHUNK_THRESHOLD);
+        }
+
+        public WsListen(
+                String host,
+                Integer port,
+                WsTlsConfig tls,
+                int maxFrameSize,
+                int connectionLostTimeoutSeconds,
+                int commandChunkThreshold) {
             this.host = host;
             this.port = port;
+            this.tls = tls == null ? WsTlsConfig.defaults() : tls;
+            this.maxFrameSize = maxFrameSize;
+            this.connectionLostTimeoutSeconds = connectionLostTimeoutSeconds;
+            this.commandChunkThreshold = commandChunkThreshold;
+        }
+
+        public static WsListen defaults() {
+            return new WsListen(null, null);
         }
 
         public String host() {
@@ -263,6 +419,22 @@ public final class PureConfig {
 
         public Integer port() {
             return port;
+        }
+
+        public WsTlsConfig tls() {
+            return tls;
+        }
+
+        public int maxFrameSize() {
+            return maxFrameSize;
+        }
+
+        public int connectionLostTimeoutSeconds() {
+            return connectionLostTimeoutSeconds;
+        }
+
+        public int commandChunkThreshold() {
+            return commandChunkThreshold;
         }
 
         @Override
@@ -274,17 +446,24 @@ public final class PureConfig {
                 return false;
             }
             WsListen other = (WsListen) obj;
-            return Objects.equals(host, other.host) && Objects.equals(port, other.port);
+            return maxFrameSize == other.maxFrameSize
+                    && connectionLostTimeoutSeconds == other.connectionLostTimeoutSeconds
+                    && commandChunkThreshold == other.commandChunkThreshold
+                    && Objects.equals(host, other.host)
+                    && Objects.equals(port, other.port)
+                    && Objects.equals(tls, other.tls);
         }
 
         @Override
         public int hashCode() {
-            return Objects.hash(host, port);
+            return Objects.hash(host, port, tls, maxFrameSize, connectionLostTimeoutSeconds, commandChunkThreshold);
         }
 
         @Override
         public String toString() {
-            return "WsListen[host=" + host + ", port=" + port + "]";
+            return "WsListen[host=" + host + ", port=" + port + ", tls=" + tls + ", maxFrameSize=" + maxFrameSize
+                    + ", connectionLostTimeoutSeconds=" + connectionLostTimeoutSeconds + ", commandChunkThreshold="
+                    + commandChunkThreshold + "]";
         }
     }
 

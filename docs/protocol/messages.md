@@ -19,7 +19,7 @@ kurobridge-ws v0.4.1 全部消息体(13 个 record,位于 `com.kurobridge.pure.c
 | `ping` | 请求(id) | —(仅 timestamp) | `timestamp` 为 >= 0 的整数(数学整性,见 [wire-format.md](wire-format.md)) |
 | `chat` | 事件 | `PlatformChatBody` | `channel` / `sender` / `content` 均非空 |
 | `command` | 请求(id) | `CommandBody` + `CommandSource` | `command` 非空(min(1));`source` 为 object 且 `source.channel` / `source.userId` 均非空 |
-| `query` | 请求(id) | —(仅 kind) | `kind` 必须为 `status` 或 `bindings` |
+| `query` | 请求(id) | —(仅 kind) | `kind` 必须为 `status`、`bindings` 或 `players` |
 
 易错点:
 
@@ -28,19 +28,24 @@ kurobridge-ws v0.4.1 全部消息体(13 个 record,位于 `com.kurobridge.pure.c
 
 ## 出帧(S→P,`OutboundFrames` 校验 + `Frames` 工厂构建)
 
-已知 type 集:`hello_ack` / `pong` / `chat` / `join` / `leave` / `death` / `status` / `bindings_updated` / `command_result` / `query_result`。
+已知 type 集：`hello_ack` / `pong` / `chat` / `join` / `leave` / `death` / `advancement` / `kick` / `ban` / `broadcast` / `server_switch` / `status` / `server_start` / `server_stop` / `bindings_updated` / `command_result` / `query_result`。
 
-| type | 形态 | body record | 字段与约束 |
+| type | 形态 | body 类 | 字段与约束 |
 | :--- | :--- | :--- | :--- |
-| `hello_ack` | 响应(同 id) | `HelloAckBody.Ok` / `.Error`(sealed) | ok 体:`serverId` / `version` 非空,`protocolVersion` semver,`channelBindings` 非空串数组(可为空数组);error 体:`reason` 非空(配 close 1002/1008) |
-| `pong` | 响应(同 id) | —(仅 timestamp) | `timestamp` >= 0 整数,ping 原样回显 |
-| `chat` | 事件 | `GameChatBody` | `channel` / `playerName` / `content` 均非空 |
-| `join` / `leave` | 事件 | `JoinBody` / `LeaveBody` | `channel` / `playerName` 均非空 |
-| `death` | 事件 | `DeathBody` | `channel` / `player` 非空;`message` 只要求是字符串(**允许空串**——deathMessage 为 null 时空串兜底) |
-| `status` | 事件 | `StatusBody` | `tps` >= 0 数值(可小数);`onlinePlayers` / `uptimeSeconds` >= 0 整数;**无 channel 字段——全服状态**,不走绑定频道(见下) |
-| `bindings_updated` | 事件 | `BindingsUpdatedBody` | `channelBindings` 非空串数组;**变更后完整列表,非增量** |
-| `command_result` | 响应(同 id) | `CommandResultBody` | ok 体:`output` 可缺省(字符串数组,元素允许空串,缺失/null 不落字段);error 体:`error` 非空 |
-| `query_result` | 响应(同 id) | `QueryResultBody` | ok 体:`data` 任意 JSON(协议层不强校验,形状由请求 kind 决定:`status` → 与 status 事件同构;`bindings` → 字符串数组);error 体:`error` 非空 |
+| `hello_ack` | 响应(同 id) | `HelloAckBody.Ok` / `.Error` | ok 体：`serverId` / `version` 非空，`protocolVersion` semver，`channelBindings` 非空串数组（可为空数组）；error 体：`reason` 非空（配 close 1002/1008） |
+| `pong` | 响应(同 id) | —（仅 timestamp） | `timestamp` >= 0 整数，ping 原样回显 |
+| `chat` | 事件 | `GameChatBody` | `channel` / `playerName` / `content` 均非空；可选 `serverId` / `serverName` |
+| `join` / `leave` | 事件 | `JoinBody` / `LeaveBody` | `channel` / `playerName` 均非空；可选 `serverId` / `serverName` |
+| `death` | 事件 | `DeathBody` | `channel` / `player` 非空；`message` 只要求是字符串（**允许空串**）；可选 `serverId` / `serverName` |
+| `advancement` | 事件 | `AdvancementBody` | `channel` / `playerName` / `advancementKey` / `title` 非空；可选 `frameType`（`task`/`goal`/`challenge`）、`serverId` / `serverName` |
+| `kick` / `ban` | 事件 | `KickBody` / `BanBody` | `channel` / `playerName` 非空、`reason` 允许空串；可选 `operator`、`serverId` / `serverName` |
+| `broadcast` | 事件 | `BroadcastBody` | `channel` / `content` 非空；可选 `source`、`level`（`info`/`warn`/`error`）、`serverId` / `serverName` |
+| `server_switch` | 事件 | `ServerSwitchBody` | `channel` / `playerName` / `fromServer` / `toServer` 非空；可选 `serverId` / `serverName` |
+| `status` | 事件 | `StatusBody` | `tps` >= 0 数值；`onlinePlayers` / `uptimeSeconds` >= 0 整数；可选 `players`、`serverId` / `serverName`；**无 channel 字段——全服状态** |
+| `server_start` / `server_stop` | 事件 | `ServerLifecycleBody` | 可选 `serverId` / `serverName` / `timestamp`；**无 channel 字段——全服生命周期事件** |
+| `bindings_updated` | 事件 | `BindingsUpdatedBody` | `channelBindings` 非空串数组；**变更后完整列表，非增量** |
+| `command_result` | 响应(同 id) | `CommandResultBody` | ok 体：`output` 可缺省（字符串数组）；长输出自动分段时同 `id` 连续回传并附带 `chunkIndex`（>= 0 整数）、`isFinal`（布尔）及可选 `totalChunks`（>= 1 整数且 `chunkIndex < totalChunks`）；error 体：`error` 非空 |
+| `query_result` | 响应(同 id) | `QueryResultBody` | ok 体：`data` 任意 JSON（`status` → StatusBody 同构；`bindings`/`players` → 字符串数组）；error 体：`error` 非空 |
 
 易错点:
 

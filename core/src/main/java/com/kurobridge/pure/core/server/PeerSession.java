@@ -262,8 +262,12 @@ public final class PeerSession {
         if (!established() || !connection.isOpen()) {
             return;
         }
+        java.util.List<CommandResultBody> chunks =
+                CommandOutputChunker.chunkIfNeeded(body, context.commandChunkThreshold());
         try {
-            connection.send(FrameCodec.encode(Frames.commandResult(id, body)));
+            for (CommandResultBody chunk : chunks) {
+                connection.send(FrameCodec.encode(Frames.commandResult(id, chunk)));
+            }
         } catch (RuntimeException connectionDead) {
             // 主线程执行期间对端可能已断开（Java-WebSocket 抛 WebsocketNotConnectedException），按未送达计
             context.logger().debug("command_result 发送失败（连接已断开），丢弃");

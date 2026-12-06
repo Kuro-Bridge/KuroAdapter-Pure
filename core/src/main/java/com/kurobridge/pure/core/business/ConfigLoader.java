@@ -184,7 +184,83 @@ public final class ConfigLoader {
             }
             port = (int) value;
         }
-        return new PureConfig.WsListen(host, port); // 只配 host 不配 port = 动态端口 + 指定地址（合法）
+        int maxFrameSize = parseOptionalNonNegativeInt(
+                node.get("maxFrameSize"),
+                "ws.maxFrameSize",
+                PureConfig.WsListen.DEFAULT_MAX_FRAME_SIZE,
+                PureConfig.WsListen.MIN_MAX_FRAME_SIZE);
+        int connectionLostTimeoutSeconds = parseOptionalNonNegativeInt(
+                node.get("connectionLostTimeoutSeconds"),
+                "ws.connectionLostTimeoutSeconds",
+                PureConfig.WsListen.DEFAULT_CONNECTION_LOST_TIMEOUT_SECONDS,
+                0);
+        int commandChunkThreshold = parseOptionalNonNegativeInt(
+                node.get("commandChunkThreshold"),
+                "ws.commandChunkThreshold",
+                PureConfig.WsListen.DEFAULT_COMMAND_CHUNK_THRESHOLD,
+                0);
+        PureConfig.WsTlsConfig tls = parseWsTls(node.get("tls"));
+        return new PureConfig.WsListen(
+                host, port, tls, maxFrameSize, connectionLostTimeoutSeconds, commandChunkThreshold);
+    }
+
+    private static PureConfig.WsTlsConfig parseWsTls(JsonNode node) {
+        if (node == null || node.isNull()) {
+            return PureConfig.WsTlsConfig.defaults();
+        }
+        if (!node.isObject()) {
+            throw new ConfigException("ws.tls 必须是对象");
+        }
+        boolean enabled = parseOptionalBoolean(node.get("enabled"), "ws.tls.enabled", false);
+        String keystorePath = parseOptionalNonEmptyString(node.get("keystorePath"), "ws.tls.keystorePath");
+        String keystorePassword = parseOptionalString(node.get("keystorePassword"), "ws.tls.keystorePassword");
+        String keyPassword = parseOptionalString(node.get("keyPassword"), "ws.tls.keyPassword");
+        String keystoreType = parseOptionalNonEmptyString(node.get("keystoreType"), "ws.tls.keystoreType");
+        String certPath = parseOptionalNonEmptyString(node.get("certPath"), "ws.tls.certPath");
+        String keyPath = parseOptionalNonEmptyString(node.get("keyPath"), "ws.tls.keyPath");
+
+        if (enabled) {
+            boolean hasKeystore = keystorePath != null;
+            boolean hasPem = certPath != null || keyPath != null;
+            if (hasKeystore && hasPem) {
+                throw new ConfigException("ws.tls 不能同时配置 keystorePath 与 certPath/keyPath，请二选一");
+            }
+            if (hasKeystore) {
+                if (keystorePassword == null) {
+                    throw new ConfigException("ws.tls.enabled=true 且使用 keystore 模式时，必须提供 ws.tls.keystorePassword");
+                }
+            } else if (hasPem) {
+                if (certPath == null || keyPath == null) {
+                    throw new ConfigException(
+                            "ws.tls.enabled=true 且使用 PEM 模式时，必须同时提供 ws.tls.certPath 与 ws.tls.keyPath");
+                }
+            } else {
+                throw new ConfigException(
+                        "ws.tls.enabled=true 时必须配置 keystorePath+keystorePassword，或配置 certPath+keyPath");
+            }
+        }
+        return new PureConfig.WsTlsConfig(
+                enabled, keystorePath, keystorePassword, keyPassword, keystoreType, certPath, keyPath);
+    }
+
+    private static String parseOptionalNonEmptyString(JsonNode node, String field) {
+        if (node == null || node.isNull()) {
+            return null;
+        }
+        if (!node.isTextual() || node.asText().isEmpty()) {
+            throw new ConfigException(field + " 必须是非空字符串");
+        }
+        return node.asText();
+    }
+
+    private static String parseOptionalString(JsonNode node, String field) {
+        if (node == null || node.isNull()) {
+            return null;
+        }
+        if (!node.isTextual()) {
+            throw new ConfigException(field + " 必须是字符串");
+        }
+        return node.asText();
     }
 
     /**

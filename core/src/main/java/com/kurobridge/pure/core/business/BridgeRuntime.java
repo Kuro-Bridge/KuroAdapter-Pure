@@ -10,6 +10,7 @@ import com.kurobridge.pure.core.server.PureWsServer;
 import com.kurobridge.pure.core.server.ServerTimeouts;
 import com.kurobridge.pure.core.server.SessionContext;
 import com.kurobridge.pure.core.server.TimeoutScheduler;
+import com.kurobridge.pure.core.server.TlsContextFactory;
 import java.io.IOException;
 import java.lang.management.ManagementFactory;
 import java.nio.file.Files;
@@ -20,6 +21,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import javax.net.ssl.SSLContext;
 
 /**
  * 平台无关的插件生命周期协调器（Bukkit / Bungee / Velocity 共用）：
@@ -117,6 +119,18 @@ public final class BridgeRuntime {
         bridgeRelay.setLiveQueryEnabled(loaded.status().liveQuery());
         TpsAlertMonitor alertMonitor = new TpsAlertMonitor(loaded.status().tpsAlert());
 
+        PureConfig.WsListen ws = loaded.ws();
+        String host = ws == null || ws.host() == null ? null : ws.host();
+        int port = ws == null || ws.port() == null ? 0 : ws.port();
+        int maxFrameSize = ws == null ? PureConfig.WsListen.DEFAULT_MAX_FRAME_SIZE : ws.maxFrameSize();
+        int connectionLostTimeoutSeconds = ws == null
+                ? PureConfig.WsListen.DEFAULT_CONNECTION_LOST_TIMEOUT_SECONDS
+                : ws.connectionLostTimeoutSeconds();
+        int commandChunkThreshold =
+                ws == null ? PureConfig.WsListen.DEFAULT_COMMAND_CHUNK_THRESHOLD : ws.commandChunkThreshold();
+        PureConfig.WsTlsConfig tlsConfig = ws == null ? PureConfig.WsTlsConfig.defaults() : ws.tls();
+        SSLContext sslContext = TlsContextFactory.create(tlsConfig, dataDir);
+
         ExecutorTimeoutScheduler scheduler = new ExecutorTimeoutScheduler();
         SessionContext context = new SessionContext(
                 loaded.serverId(),
@@ -127,12 +141,11 @@ public final class BridgeRuntime {
                 scheduler,
                 businessScheduler,
                 bridgeRelay,
-                logger);
+                logger,
+                commandChunkThreshold);
 
-        PureConfig.WsListen ws = loaded.ws();
-        String host = ws == null || ws.host() == null ? null : ws.host();
-        int port = ws == null || ws.port() == null ? 0 : ws.port();
-        PureWsServer wsServer = new PureWsServer(host, port, context);
+        PureWsServer wsServer =
+                new PureWsServer(host, port, context, maxFrameSize, connectionLostTimeoutSeconds, sslContext);
         int actualPort;
         try {
             actualPort = wsServer.startAndWait();
@@ -166,7 +179,8 @@ public final class BridgeRuntime {
         reschedulePeriodicStatus(loaded.status().intervalSeconds());
         rescheduleTpsAlert(loaded.status().tpsAlert());
 
-        logger.info("就绪：serverId=" + loaded.serverId() + "，host=" + (host == null ? "全部接口" : host) + "，端口=" + actualPort
+        logger.info("就绪：serverId=" + loaded.serverId() + "，协议=" + (sslContext != null ? "wss(TLS)" : "ws")
+                + "，host=" + (host == null ? "全部接口" : host) + "，端口=" + actualPort
                 + (port == 0 ? "（动态分配）" : "") + "，绑定频道=" + loaded.channels() + "，鉴权=开启（非空 token）");
         return bridgeRelay;
     }

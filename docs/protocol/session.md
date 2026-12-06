@@ -11,6 +11,7 @@
 | 1002 | `CLOSE_PROTOCOL_ERROR` | 版本不匹配、hello 等待超时 | `protocol version mismatch: peer=<版本>` / `hello timeout` |
 | 1001 | `CLOSE_GOING_AWAY` | 空闲超时、服务端正常关服 | `idle timeout` / `server shutdown` |
 | 1008 | `CLOSE_POLICY_VIOLATION` | token 鉴权失败 | `auth failed` |
+| 1009 | （Java-WebSocket `Draft_6455`） | 单帧超过 `ws.maxFrameSize` 上限 | Message Too Big |
 
 ## 超时(`ServerTimeouts` + `IdleTracker`)
 
@@ -19,7 +20,7 @@
 | hello 等待 | 10 000 ms | 连接建立即武装(`PeerSession.start()`);握手成功或被拒即卸下;超时 close 1002 `hello timeout` |
 | 空闲检测 | 30 000 ms | 重挂式计时:**任何入帧都重置**(含校验失败帧);超时 close 1001 `idle timeout` |
 
-两者阈值可配(`ServerTimeouts` record),**0 = 禁用**对应检测。定时器经 `TimeoutScheduler` 注入,生产实现为 daemon 线程池([threading.md](../architecture/threading.md));无协议层主动 ping、无库级心跳,活性兜底即此空闲计时。
+两者阈值可配（`ServerTimeouts`），**0 = 禁用**对应检测。定时器经 `TimeoutScheduler` 注入，生产实现为 daemon 线程池（[threading.md](../architecture/threading.md)）。此外，`PureWsServer` 另在传输层通过 Java-WebSocket `setConnectionLostTimeout`（默认 60s，可由 `ws.connectionLostTimeoutSeconds` 配置，`0` = 关闭）启用 RFC 6455 库级 ping/pong 保活检测，与应用层 30s 空闲检测形成互补。
 
 ## 收帧分发(`PeerSession.onMessage`)
 
@@ -49,8 +50,8 @@
 | :--- | :--- |
 | `ping` | 同 id 回 `pong`,`timestamp` 原样回显(WS 线程内联) |
 | `chat` | 经 `BusinessScheduler` 派发 `onPlatformChat`(主线程广播,见 [paper-plugin.md](../modules/paper-plugin.md)) |
-| `command` | 经 `BusinessScheduler` 派发;同 id 回 `command_result`。细节:onCommand 抛异常 → failure(异常消息);未注册 handler → `failure("command handler not available")`;`CompletableFuture` 完成时回帧(失败回 `getMessage()`,无消息回异常类名) |
-| `query` | **协议层本地作答**,不经业务回调:`kind=status` 用最近 status 快照,无快照回 `failure("no status yet")`;`kind=bindings` 用绑定表实时快照 |
+| `command` | 经 `BusinessScheduler` 派发；同 id 回 `command_result`（超 `commandChunkThreshold` 字符时由 `CommandOutputChunker` 按行/字符自动拆分为多帧并附带 `chunkIndex`/`totalChunks`/`isFinal`）。细节：`onCommand` 抛异常 → failure(异常消息)；未注册 handler → `failure("command handler not available")` |
+| `query` | **协议层本地作答**：`kind=status` / `players` 优先使用实时采集或缓存快照（无快照回 `failure("no status yet")`）；`kind=bindings` 用绑定表实时快照 |
 
 ## 未知帧容忍
 

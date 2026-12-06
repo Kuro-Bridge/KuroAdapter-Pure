@@ -171,6 +171,15 @@ public final class Frames {
             if (result.output() != null) {
                 body.set("output", stringArray(result.output()));
             }
+            if (result.chunkIndex() != null) {
+                body.put("chunkIndex", result.chunkIndex());
+            }
+            if (result.totalChunks() != null) {
+                body.put("totalChunks", result.totalChunks());
+            }
+            if (result.isFinal() != null) {
+                body.put("isFinal", result.isFinal());
+            }
         } else {
             body.put("error", result.error());
         }

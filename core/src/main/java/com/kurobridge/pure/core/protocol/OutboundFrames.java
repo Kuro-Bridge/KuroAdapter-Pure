@@ -304,7 +304,42 @@ public final class OutboundFrames {
         if (!ok) {
             return CommandResultBody.failure(JsonValidations.requireNonEmptyString(body, "error"));
         }
-        return CommandResultBody.success(JsonValidations.optionalStringArray(body, "output"));
+        java.util.List<String> output = JsonValidations.optionalStringArray(body, "output");
+        Long chunkIndexLong = JsonValidations.optionalNonNegativeLong(body, "chunkIndex");
+        Long totalChunksLong = JsonValidations.optionalNonNegativeLong(body, "totalChunks");
+        Boolean isFinal = optionalBoolean(body, "isFinal");
+        boolean hasAnyChunkField = chunkIndexLong != null || totalChunksLong != null || isFinal != null;
+        if (!hasAnyChunkField) {
+            return CommandResultBody.success(output);
+        }
+        if (chunkIndexLong == null || isFinal == null) {
+            throw new FrameValidationException("分段 command_result 必须同时提供 chunkIndex 与 isFinal");
+        }
+        if (chunkIndexLong > Integer.MAX_VALUE) {
+            throw new FrameValidationException("chunkIndex 超出整数范围");
+        }
+        Integer totalChunks = null;
+        if (totalChunksLong != null) {
+            if (totalChunksLong < 1 || totalChunksLong > Integer.MAX_VALUE) {
+                throw new FrameValidationException("totalChunks 必须是 >= 1 的整数");
+            }
+            if (chunkIndexLong >= totalChunksLong) {
+                throw new FrameValidationException("chunkIndex 必须小于 totalChunks");
+            }
+            totalChunks = totalChunksLong.intValue();
+        }
+        return CommandResultBody.successChunk(output, chunkIndexLong.intValue(), totalChunks, isFinal);
+    }
+
+    private static Boolean optionalBoolean(JsonNode body, String field) {
+        JsonNode node = body.get(field);
+        if (node == null || node.isNull()) {
+            return null;
+        }
+        if (!node.isBoolean()) {
+            throw new FrameValidationException(field + " 必须是布尔值");
+        }
+        return node.asBoolean();
     }
 
     public static QueryResultBody queryResult(Frame frame) {

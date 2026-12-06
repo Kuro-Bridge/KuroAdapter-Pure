@@ -296,4 +296,68 @@ class ConfigLoaderTest {
                 ConfigException.class,
                 () -> ConfigLoader.parse("{\"channels\":[],\"whitelist\":{\"usernameRegex\":\"[unclosed\"}}"));
     }
+
+    @Test
+    void ws安全边界与TLS配置解析与校验() {
+        PureConfig.WsListen defaults = ConfigLoader.parse("{\"channels\":[],\"ws\":{\"host\":\"127.0.0.1\"}}")
+                .ws();
+        assertEquals(PureConfig.WsListen.DEFAULT_MAX_FRAME_SIZE, defaults.maxFrameSize());
+        assertEquals(
+                PureConfig.WsListen.DEFAULT_CONNECTION_LOST_TIMEOUT_SECONDS, defaults.connectionLostTimeoutSeconds());
+        assertEquals(PureConfig.WsListen.DEFAULT_COMMAND_CHUNK_THRESHOLD, defaults.commandChunkThreshold());
+        assertEquals(false, defaults.tls().enabled());
+
+        PureConfig.WsListen keystoreWs = ConfigLoader.parse("{\"channels\":[],\"ws\":{"
+                        + "\"maxFrameSize\":262144,\"connectionLostTimeoutSeconds\":30,\"commandChunkThreshold\":2000,"
+                        + "\"tls\":{\"enabled\":true,\"keystorePath\":\"certs/s.p12\",\"keystorePassword\":\"p1\",\"keyPassword\":\"p2\",\"keystoreType\":\"JKS\"}"
+                        + "}}")
+                .ws();
+        assertEquals(262144, keystoreWs.maxFrameSize());
+        assertEquals(30, keystoreWs.connectionLostTimeoutSeconds());
+        assertEquals(2000, keystoreWs.commandChunkThreshold());
+        assertTrue(keystoreWs.tls().enabled());
+        assertEquals("certs/s.p12", keystoreWs.tls().keystorePath());
+        assertEquals("p1", keystoreWs.tls().keystorePassword());
+        assertEquals("p2", keystoreWs.tls().keyPassword());
+        assertEquals("JKS", keystoreWs.tls().keystoreType());
+        assertEquals(false, keystoreWs.tls().isPemMode());
+
+        PureConfig.WsListen pemWs = ConfigLoader.parse("{\"channels\":[],\"ws\":{"
+                        + "\"connectionLostTimeoutSeconds\":0,\"commandChunkThreshold\":0,"
+                        + "\"tls\":{\"enabled\":true,\"certPath\":\"fullchain.pem\",\"keyPath\":\"privkey.pem\"}"
+                        + "}}")
+                .ws();
+        assertEquals(0, pemWs.connectionLostTimeoutSeconds());
+        assertEquals(0, pemWs.commandChunkThreshold());
+        assertTrue(pemWs.tls().enabled());
+        assertTrue(pemWs.tls().isPemMode());
+        assertEquals("fullchain.pem", pemWs.tls().certPath());
+        assertEquals("privkey.pem", pemWs.tls().keyPath());
+
+        // 非法值：帧上限过小、负数超时/阈值、TLS 缺字段或双模式冲突
+        assertThrows(
+                ConfigException.class, () -> ConfigLoader.parse("{\"channels\":[],\"ws\":{\"maxFrameSize\":512}}"));
+        assertThrows(
+                ConfigException.class,
+                () -> ConfigLoader.parse("{\"channels\":[],\"ws\":{\"connectionLostTimeoutSeconds\":-1}}"));
+        assertThrows(
+                ConfigException.class,
+                () -> ConfigLoader.parse("{\"channels\":[],\"ws\":{\"commandChunkThreshold\":-5}}"));
+        assertThrows(
+                ConfigException.class,
+                () -> ConfigLoader.parse("{\"channels\":[],\"ws\":{\"tls\":{\"enabled\":true}}}"));
+        assertThrows(
+                ConfigException.class,
+                () -> ConfigLoader.parse(
+                        "{\"channels\":[],\"ws\":{\"tls\":{\"enabled\":true,\"keystorePath\":\"a.p12\"}}}"));
+        assertThrows(
+                ConfigException.class,
+                () -> ConfigLoader.parse(
+                        "{\"channels\":[],\"ws\":{\"tls\":{\"enabled\":true,\"certPath\":\"c.pem\"}}}"));
+        assertThrows(
+                ConfigException.class,
+                () -> ConfigLoader.parse(
+                        "{\"channels\":[],\"ws\":{\"tls\":{"
+                                + "\"enabled\":true,\"keystorePath\":\"a.p12\",\"keystorePassword\":\"p\",\"certPath\":\"c.pem\",\"keyPath\":\"k.pem\"}}}"));
+    }
 }

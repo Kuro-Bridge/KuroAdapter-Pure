@@ -1,6 +1,7 @@
 // 会话环境：PeerSession 依赖的服务端身份/鉴权/绑定快照/调度器集合（依赖注入包）
 package com.kurobridge.pure.core.server;
 
+import com.kurobridge.pure.core.business.PureConfig;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.Supplier;
@@ -19,6 +20,7 @@ public final class SessionContext {
     private final BusinessScheduler businessScheduler;
     private final BusinessHooks hooks;
     private final KbLogger logger;
+    private final int commandChunkThreshold;
 
     public SessionContext(
             String serverId,
@@ -30,6 +32,30 @@ public final class SessionContext {
             BusinessScheduler businessScheduler,
             BusinessHooks hooks,
             KbLogger logger) {
+        this(
+                serverId,
+                serverVersion,
+                token,
+                channelBindings,
+                timeouts,
+                scheduler,
+                businessScheduler,
+                hooks,
+                logger,
+                PureConfig.WsListen.DEFAULT_COMMAND_CHUNK_THRESHOLD);
+    }
+
+    public SessionContext(
+            String serverId,
+            String serverVersion,
+            String token,
+            Supplier<List<String>> channelBindings,
+            ServerTimeouts timeouts,
+            TimeoutScheduler scheduler,
+            BusinessScheduler businessScheduler,
+            BusinessHooks hooks,
+            KbLogger logger,
+            int commandChunkThreshold) {
         this.serverId = serverId;
         this.serverVersion = serverVersion;
         this.token = token;
@@ -39,6 +65,7 @@ public final class SessionContext {
         this.businessScheduler = businessScheduler;
         this.hooks = hooks;
         this.logger = logger;
+        this.commandChunkThreshold = Math.max(0, commandChunkThreshold);
     }
 
     public String serverId() {
@@ -77,6 +104,10 @@ public final class SessionContext {
         return logger;
     }
 
+    public int commandChunkThreshold() {
+        return commandChunkThreshold;
+    }
+
     @Override
     public boolean equals(Object obj) {
         if (this == obj) {
@@ -94,13 +125,23 @@ public final class SessionContext {
                 && Objects.equals(scheduler, other.scheduler)
                 && Objects.equals(businessScheduler, other.businessScheduler)
                 && Objects.equals(hooks, other.hooks)
-                && Objects.equals(logger, other.logger);
+                && Objects.equals(logger, other.logger)
+                && commandChunkThreshold == other.commandChunkThreshold;
     }
 
     @Override
     public int hashCode() {
         return Objects.hash(
-                serverId, serverVersion, token, channelBindings, timeouts, scheduler, businessScheduler, hooks, logger);
+                serverId,
+                serverVersion,
+                token,
+                channelBindings,
+                timeouts,
+                scheduler,
+                businessScheduler,
+                hooks,
+                logger,
+                commandChunkThreshold);
     }
 
     @Override

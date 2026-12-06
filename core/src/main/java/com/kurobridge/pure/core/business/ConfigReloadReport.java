@@ -99,6 +99,18 @@ public final class ConfigReloadReport {
         if (!Objects.equals(portOf(previous), portOf(next))) {
             changed.add("ws.port");
         }
+        if (!Objects.equals(tlsOf(previous), tlsOf(next))) {
+            changed.add("ws.tls");
+        }
+        if (maxFrameSizeOf(previous) != maxFrameSizeOf(next)) {
+            changed.add("ws.maxFrameSize");
+        }
+        if (connectionLostTimeoutOf(previous) != connectionLostTimeoutOf(next)) {
+            changed.add("ws.connectionLostTimeoutSeconds");
+        }
+        if (commandChunkThresholdOf(previous) != commandChunkThresholdOf(next)) {
+            changed.add("ws.commandChunkThreshold");
+        }
         return changed;
     }
 
@@ -108,5 +120,23 @@ public final class ConfigReloadReport {
 
     private static Integer portOf(PureConfig.WsListen ws) {
         return ws == null ? null : ws.port();
+    }
+
+    private static PureConfig.WsTlsConfig tlsOf(PureConfig.WsListen ws) {
+        return ws == null ? PureConfig.WsTlsConfig.defaults() : ws.tls();
+    }
+
+    private static int maxFrameSizeOf(PureConfig.WsListen ws) {
+        return ws == null ? PureConfig.WsListen.DEFAULT_MAX_FRAME_SIZE : ws.maxFrameSize();
+    }
+
+    private static int connectionLostTimeoutOf(PureConfig.WsListen ws) {
+        return ws == null
+                ? PureConfig.WsListen.DEFAULT_CONNECTION_LOST_TIMEOUT_SECONDS
+                : ws.connectionLostTimeoutSeconds();
+    }
+
+    private static int commandChunkThresholdOf(PureConfig.WsListen ws) {
+        return ws == null ? PureConfig.WsListen.DEFAULT_COMMAND_CHUNK_THRESHOLD : ws.commandChunkThreshold();
     }
 }

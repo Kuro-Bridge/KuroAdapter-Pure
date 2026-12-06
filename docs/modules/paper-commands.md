@@ -10,15 +10,16 @@
   - 参数非 `["reload"]` → 回显 USAGE(命令现仅 reload 一个子命令);
   - 未启用守卫:插件未完成启用(配置非法或启动失败)→ 拒绝并说明;
   - 读盘重解析:`ConfigLoader.load` 失败 → **保留旧配置**,回显原因;文件缺失**不**重新生成(生成仅发生在启用期);
-  - 成功 → `bindings.replace(next.channels)`(集合变化自动触发 `bindings_updated` 广播)→ admins 变化时重建 `AdminTable` 经 `relay.replaceAdmins` 原子换入(volatile)→ 按热冷矩阵回执(只列有变化项,见 [core-config.md](core-config.md))。
+  - 成功 → 由 `BridgeRuntime.reload` 统一热更 `channels`（变化自动触发 `bindings_updated` 广播）、`admins` / `commands`（重建 `AdminTable` 原子换入）、`forward`（重建 `ForwardRules`）、`status`（重排周期上报与 `tpsAlert`）、`display`（重建 `MessageFormatter`）与 `whitelist` → 按 `ConfigReloadReport` 热冷矩阵输出回执（只列有变化项，见 [core-config.md](core-config.md)）。
 
-## command 帧:管理员判定
+## command 帧：分级权限判定与白名单路由
 
-`PaperRelay.onCommand`(主线程,经 `BukkitBusinessScheduler` 派发):
+`BridgeRelay.onCommand`（主线程，经 `BukkitBusinessScheduler` 派发）：
 
-1. `AdminTable.isAdmin(source.channel, source.userId)` 判定——不可变表(channel → users 集合),数据源配置 `admins`;热重载 = 重建实例原子换入;
-2. 非管理员 → warn 日志 + 同步返回 `failure("forbidden")`,不执行;
-3. 管理员 → 透传 `commandDispatcher.execute(command)`。**无命令白名单**——管理员即可执行任意命令;结果以已完成 future 返回,`whenComplete` 回帧也发生在主线程(线程安全出帧)。
+1. 若命中 `whitelist` 自助/审批子命令（`whitelist bind/unbind/me/approve/reject/pending`），优先由 `WhitelistService` 按 `whitelist` 配置与管理员身份处理；
+2. 其余命令经 `AdminTable.isAllowed(source.channel, source.userId, command)` 判定——按全局黑名单（`commands.denied` 最高优先级）→ 频道管理员（`admins[]`，支持 `allowedCommands`/`deniedCommands`）→ 命名权限组（`commands.groups`）→ 普通群友白名单（`commands.publicAllowed`）逐级判定（支持前缀、通配 `*` 与 `regex:`）；热重载 = 重建实例原子换入；
+3. 未获放行 → warn 日志 + 同步返回 `failure("forbidden")`，不执行；
+4. 放行 → 透传 `commandDispatcher.execute(command)`；结果以已完成 future 返回，`whenComplete` 回帧（超阈值输出由 `PeerSession` + `CommandOutputChunker` 自动分段回传）。
 
 `command.command` 不含前导斜杠是**对端约定**(peer-guide),本层不校验不剥除。
 
@@ -36,4 +37,4 @@
 
 `WhitelistGateway` 接口的 Paper 实现:`whitelist list` / `whitelist add <player>` / `whitelist remove <player>` 组命令串经 `PaperCommandDispatcher` 以 CONSOLE 名义执行并收集输出,与 command 帧透传路径复用同一执行机制;结果以已完成 future 返回(失败回 `IllegalStateException(error)`)。
 
-**现状:结构化 API 无调用方**——command 帧直传 `whitelist ...` 字符串已达同效;本实现供未来结构化调用(如面板/上层 API)使用。白名单 SSOT = MC 原生 `whitelist.json`,本仓不自建存储。
+**现状**：已由 `BridgeRuntime` 注入 `WhitelistService`，供 `whitelist bind/unbind/me/approve/reject/pending` 自助与审批流调用；MC 原生白名单 SSOT 仍为 `whitelist.json`。

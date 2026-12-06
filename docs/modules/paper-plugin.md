@@ -1,6 +1,6 @@
 # Paper 插件:生命周期与事件接线
 
-`:paper` 是适配薄壳——零协议逻辑,只做 Bukkit 桥接(装配、事件、命令、调度)。主类 `com.kurobridge.pure.KuroBridgePurePlugin`;业务装配核心为 `PaperRelay`(实现 `BusinessHooks`)。
+`:plugins:bukkit` 是适配薄壳——零协议逻辑，只做 Bukkit 桥接（装配、事件、命令、调度）。主类 `com.kurobridge.pure.KuroBridgePurePlugin`；生命周期与业务中继统一复用 `:core` 的 `BridgeRuntime` 与 `BridgeRelay`（实现 `BusinessHooks`）。
 
 ## 插件清单(经典 plugin.yml,ADR-038 对齐主仓 universal 基线)
 
@@ -22,9 +22,9 @@ fail-fast 贯穿全程:**非法配置、空 token、端口绑定失败一律 SEV
 
 1. **命令注册**:`getCommand("kurobridge")` 挂 `KurobridgeCommand` 为 Executor + TabCompleter(plugin.yml commands 块声明;缺失即抛,构建产物不完整不容隐忍);
 2. **配置引导**:建数据目录 → `ConfigBootstrap.ensureConfigFile`(缺失则生成安全默认)→ `ConfigLoader.load` 单一权威解析 → `ConfigBootstrap.requireToken`(空 token 拒绝监听)。任何 `ConfigException` → SEVERE 后抛出中止([core-config.md](core-config.md));
-3. **组件装配**:`ConfigBindingStore`、`PluginKbLogger`、`PaperCommandDispatcher`、`PaperRelay`(注入 `ForwardRules.EMPTY` + `AdminTable`)、`PaperWhitelistGateway`(结构化未来用)、`ExecutorTimeoutScheduler`;
-4. **`SessionContext`**:serverId = 配置 `server.id`;serverVersion = 插件版本(`getDescription().getVersion()`,26.x 标弃用但全版本存留,getPluginMeta 1.19+ 才有);token;`bindings::boundChannels` 快照供应者;`ServerTimeouts.defaults()`(hello 10s / idle 30s);`BukkitBusinessScheduler`(主线程投递);
-5. **启动 WS 服务端**:`ws.host`/`ws.port` 为 null 时分别落到全部接口 / 端口 0(动态);`startAndWait()` 失败(端口被占/绑定超时)→ SEVERE 指路修改 `ws.port`/`ws.host` 后重启,**不回退动态端口**——回退会静默破坏对端静态 url;
+3. **组件装配**（`BridgeRuntime.start`）：`ConfigBindingStore`、`BridgeRelay`（注入 `ForwardRules`、`AdminTable`、`MessageFormatter`、`WhitelistService`、`PaperWhitelistGateway`、`TpsAlertMonitor`）、`ExecutorTimeoutScheduler`；
+4. **`SessionContext` 与传输边界**：`serverId` = 配置 `server.id`；`serverVersion` = 插件版本；`token`；`bindings::boundChannels`；`ServerTimeouts.defaults()`（hello 10s / idle 30s）；`BukkitBusinessScheduler`；`commandChunkThreshold`；
+5. **启动 WS/WSS 服务端**：启用 `ws.tls.enabled=true` 时先经 `TlsContextFactory` 加载证书（失败即 fail-fast）；`PureWsServer` 应用 `maxFrameSize` 与 `connectionLostTimeoutSeconds`；`startAndWait()` 失败 → SEVERE 指路修改 `ws.port`/`ws.host` 后重启，**不回退动态端口**；
 6. **落字段**:`server` / `bindings` / `relay` / `config` 仅在启动成功后赋值(失败路径 onDisable 不误关半启动服务端);
 7. **接线**:`relay.attach(server)` → `bindings.addChangeListener(relay::bindingsUpdated)` → 注册事件监听器(聊天按 `Compat` 探测双路径,见下);
 8. 就绪日志(serverId / host / 实际端口 / 绑定频道 / 鉴权状态)。
@@ -45,21 +45,21 @@ fail-fast 贯穿全程:**非法配置、空 token、端口绑定失败一律 SEV
 | `ConnectionListener` | `PlayerQuitEvent` | 全版本 | 主线程 | `relay.playerLeave` + `pushStatus(剔除退出者后的快照)` |
 | `DeathListener` | `PlayerDeathEvent` | 全版本 | 主线程 | `getDeathMessage()` String 路径(1.12.2 → 26.3 全版本存留)剥 legacy 颜色码后 `relay.playerDeath`;null(`/kill` 等场景)时空串兜底(协议允许 message 空串) |
 
-## 游戏 → 平台:`PaperRelay` 出帧
+## 游戏 → 平台：`BridgeRelay` 出帧
 
-- `gameChat` / `playerJoin` / `playerLeave` / `playerDeath` 走 `fanout`:遍历绑定表,**每个绑定频道一帧**(`chat` / `join` / `leave` / `death`),经 `PureWsServer.broadcast` 广播;无绑定或无已握手对端则自然不出帧。`ForwardRules.shouldForwardToPlatform` 为二次策略位,当前恒放行。
-- **`status` 不走绑定频道**:帧体无 channel 字段(全服状态),`pushStatus` 直接 `broadcast`。快照与推送同入口(缓存与广播同源,`query status` 读同一快照,不维护两份状态)。
-- `bindingsUpdated`:绑定表变化 → 广播 `bindings_updated`(完整列表)。
-- status 快照数据源:`tps` = `Bukkit.getTPS()[0]`(1 分钟窗口),clamp 到 >= 0 并保留 1 位小数;`onlinePlayers` = 在线数;`uptimeSeconds` = JVM uptime(`RuntimeMXBean`)。
-- **quit 窗口在线数口径**:`PlayerQuitEvent` 触发时退出者尚未移出 `getOnlinePlayers()` 列表,quit 路径按 UUID 剔除退出者后计数(`StatusCounts.countExcluding`,双向稳健:退出者已不在列表则不重复剔除)——推送值 = 事件后的真实在线数。
+- `gameChat` / `playerJoin` / `playerLeave` / `playerDeath` / `playerAdvancement` / `playerKick` / `playerBan` / `systemBroadcast` 走 `fanout`：经 `ForwardRules` 校验双向开关、事件开关、踢出退服去重与内容过滤后，按绑定表**每绑定频道一帧**广播；无绑定或无已握手对端则自然不出帧。
+- **`status` / `server_start` / `server_stop` 不走绑定频道**：帧体无 channel 字段（全服事件），直接 `broadcast`；`BridgeRuntime` 同时按 `status.intervalSeconds` 驱动周期 `status` 上报与可选 `tpsAlert` 巡检。
+- `bindingsUpdated`：绑定表变化 → 广播 `bindings_updated`（完整列表）。
+- status 快照数据源：`tps` = `Bukkit.getTPS()[0]`（1 分钟窗口），clamp 到 >= 0 并保留 1 位小数；`onlinePlayers` = 在线数；`uptimeSeconds` = JVM uptime（`RuntimeMXBean`）；`players` = 在线玩家名列表。
+- **quit 窗口在线数口径**：`PlayerQuitEvent` 触发时退出者尚未移出 `getOnlinePlayers()` 列表，quit 路径按 UUID 剔除退出者后计数（`StatusCounts.countExcluding`）——推送值 = 事件后的真实在线数。
 
-## 平台 → 游戏:`BusinessHooks` 入站
+## 平台 → 游戏：`BusinessHooks` 入站
 
-回调经 `BukkitBusinessScheduler` 派发,**已在主线程**(线程模型见 [threading.md](../architecture/threading.md)):
+回调经 `BukkitBusinessScheduler` 派发，**已在主线程**（线程模型见 [threading.md](../architecture/threading.md)）：
 
-- `onPlatformChat`:绑定频道过滤(未绑定 → debug 丢弃)+ `ForwardRules.shouldForwardToGame` 判定 → `Broadcasts.broadcast("<sender> content")` 全服广播一行纯文本,无前缀/颜色定制位。广播经跨版本分发:`Compat` 探测 Adventure 可用走 `Bukkit.broadcast(Component)`(调用点隔离在独立 holder 类,无 Adventure 的服务器永不加载),否则(1.12.2)回退 `Bukkit.broadcastMessage(String)`。
-- `onCommand`:管理员判定(`AdminTable`,管理员判定先于执行)→ 非管理员回 `failure("forbidden")` 并 warn;管理员透传 `PaperCommandDispatcher.execute`(全链见 [paper-commands.md](paper-commands.md))。无命令白名单——管理员即可执行任意命令。
-- `latestStatus`:`query kind=status` 的快照来源,尚未推送过状态时为空(协议层回 `no status yet`)。
+- `onPlatformChat`：绑定频道过滤（未绑定 → debug 丢弃）+ `ForwardRules.shouldForwardToGame` 判定 → `MessageFormatter` 按 `display` 配置渲染（仅转换模板与前缀中的 `&` / `&#RRGGBB` 颜色码，不转换用户消息防注入）→ `Broadcasts.broadcast` 全服广播。广播经跨版本分发：`Compat` 探测 Adventure 可用走 `Bukkit.broadcast(Component)`，否则（1.12.2）回退 `Bukkit.broadcastMessage(String)`。
+- `onCommand`：白名单自助/审批路由 + `AdminTable` 分级权限判定（全链见 [paper-commands.md](paper-commands.md)）。
+- `latestStatus`：`query kind=status` / `players` 的数据源——`status.liveQuery=true` 且注册了实时采集器时优先实时采集，否则回退最近缓存快照；尚无可用快照时为空（协议层回 `no status yet`）。
 
 ## 其余适配件
 

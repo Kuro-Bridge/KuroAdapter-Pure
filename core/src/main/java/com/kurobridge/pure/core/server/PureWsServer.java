@@ -1,6 +1,7 @@
 // Java-WebSocket 封装：子协议协商拒绝 + 文本帧入口 + close 封装 + 动态端口 listen(0)
 package com.kurobridge.pure.core.server;
 
+import com.kurobridge.pure.core.business.PureConfig;
 import com.kurobridge.pure.core.protocol.Frame;
 import com.kurobridge.pure.core.protocol.FrameCodec;
 import com.kurobridge.pure.core.protocol.ProtocolVersions;
@@ -12,6 +13,7 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import javax.net.ssl.SSLContext;
 import org.java_websocket.WebSocket;
 import org.java_websocket.drafts.Draft;
 import org.java_websocket.drafts.Draft_6455;
@@ -20,6 +22,7 @@ import org.java_websocket.handshake.ClientHandshake;
 import org.java_websocket.handshake.HandshakeImpl1Server;
 import org.java_websocket.handshake.ServerHandshakeBuilder;
 import org.java_websocket.protocols.Protocol;
+import org.java_websocket.server.DefaultSSLWebSocketServerFactory;
 import org.java_websocket.server.WebSocketServer;
 
 /**
@@ -34,18 +37,72 @@ public final class PureWsServer extends WebSocketServer {
     private static final int HTTP_BAD_REQUEST = 400;
 
     private final SessionContext context;
+    private final int maxFrameSize;
+    private final boolean tlsEnabled;
     private final Map<WebSocket, PeerSession> sessions = new ConcurrentHashMap<>();
     private final CountDownLatch started = new CountDownLatch(1);
     private volatile int boundPort = -1;
     private volatile Exception bindFailure;
 
     public PureWsServer(String host, int port, SessionContext context) {
+        this(
+                host,
+                port,
+                context,
+                PureConfig.WsListen.DEFAULT_MAX_FRAME_SIZE,
+                PureConfig.WsListen.DEFAULT_CONNECTION_LOST_TIMEOUT_SECONDS,
+                null);
+    }
+
+    /**
+     * 完整构造器：支持单帧最大字节上限、Java-WebSocket 库级 ping/pong 保活检测超时与原生 TLS（wss://）。
+     *
+     * @param maxFrameSize 单帧最大字节上限（{@code >= 1024}，默认 1 MiB）
+     * @param connectionLostTimeoutSeconds 库级 ping/pong 保活检测超时（秒；0 = 关闭，默认 60s）
+     * @param sslContext 非 null 时启用 {@link DefaultSSLWebSocketServerFactory} 提供原生 {@code wss://}；null 为明文 {@code ws://}
+     */
+    public PureWsServer(
+            String host,
+            int port,
+            SessionContext context,
+            int maxFrameSize,
+            int connectionLostTimeoutSeconds,
+            SSLContext sslContext) {
         super(
                 host != null ? new InetSocketAddress(host, port) : new InetSocketAddress(port),
-                Arrays.asList(new Draft_6455(
+                Collections.singletonList(new Draft_6455(
                         Collections.emptyList(),
-                        Collections.singletonList(new Protocol(ProtocolVersions.WS_SUBPROTOCOL)))));
+                        Collections.singletonList(new Protocol(ProtocolVersions.WS_SUBPROTOCOL)),
+                        validateMaxFrameSize(maxFrameSize))));
+        if (connectionLostTimeoutSeconds < 0) {
+            throw new IllegalArgumentException(
+                    "connectionLostTimeoutSeconds 必须 >= 0，实际：" + connectionLostTimeoutSeconds);
+        }
         this.context = context;
+        this.maxFrameSize = maxFrameSize;
+        this.tlsEnabled = sslContext != null;
+        setConnectionLostTimeout(connectionLostTimeoutSeconds);
+        if (sslContext != null) {
+            setWebSocketFactory(new DefaultSSLWebSocketServerFactory(sslContext));
+        }
+    }
+
+    private static int validateMaxFrameSize(int maxFrameSize) {
+        if (maxFrameSize < PureConfig.WsListen.MIN_MAX_FRAME_SIZE) {
+            throw new IllegalArgumentException(
+                    String.format("maxFrameSize 必须 >= %d，实际：%d", PureConfig.WsListen.MIN_MAX_FRAME_SIZE, maxFrameSize));
+        }
+        return maxFrameSize;
+    }
+
+    /** 当前生效的单帧最大字节上限。 */
+    public int maxFrameSize() {
+        return maxFrameSize;
+    }
+
+    /** 是否已启用原生 TLS（wss://）。 */
+    public boolean isTlsEnabled() {
+        return tlsEnabled;
     }
 
     /**
@@ -115,7 +172,10 @@ public final class PureWsServer extends WebSocketServer {
     public void onStart() {
         boundPort = getPort();
         started.countDown();
-        context.logger().info(String.format("WS 服务端已监听端口 %d", boundPort));
+        context.logger()
+                .info(String.format(
+                        "%s 服务端已监听端口 %d（maxFrameSize=%d, pingTimeout=%ds）",
+                        tlsEnabled ? "WSS (TLS)" : "WS", boundPort, maxFrameSize, getConnectionLostTimeout()));
     }
 
     /**

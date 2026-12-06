@@ -223,4 +223,35 @@ class PureWsServerTest {
         assertTrue(port > 0);
         assertTrue(server.getAddress().getAddress().isAnyLocalAddress(), "null host 应使用通配地址以支持双栈监听");
     }
+
+    @Test
+    void maxFrameSize超限帧被服务端1009关闭() throws Exception {
+        server = new PureWsServer("127.0.0.1", 0, testContext(), 1024, 60, null);
+        assertEquals(1024, server.maxFrameSize());
+        assertFalse(server.isTlsEnabled());
+        int port = server.startAndWait();
+
+        client = new TestClient(new URI("ws://127.0.0.1:" + port + "/"), true);
+        assertTrue(client.connectBlocking(5, TimeUnit.SECONDS));
+        client.send("x".repeat(4096));
+
+        client.closed.get(5, TimeUnit.SECONDS);
+        assertEquals(1009, client.closeCode, "超过 maxFrameSize 的单帧应以 1009 Message Too Big 拒绝");
+    }
+
+    @Test
+    void 库级心跳与帧上限参数校验() {
+        server = new PureWsServer("127.0.0.1", 0, testContext(), 2048, 15, null);
+        assertEquals(2048, server.maxFrameSize());
+        assertEquals(15, server.getConnectionLostTimeout());
+        server = null;
+
+        PureWsServer disabledPing = new PureWsServer("127.0.0.1", 0, testContext(), 2048, 0, null);
+        assertEquals(0, disabledPing.getConnectionLostTimeout());
+
+        assertThrows(
+                IllegalArgumentException.class, () -> new PureWsServer("127.0.0.1", 0, testContext(), 512, 60, null));
+        assertThrows(
+                IllegalArgumentException.class, () -> new PureWsServer("127.0.0.1", 0, testContext(), 2048, -1, null));
+    }
 }
